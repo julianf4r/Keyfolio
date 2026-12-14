@@ -92,6 +92,7 @@ const linked = computed(() =>
 const modal = ref<'' | 'edit' | 'delete' | 'status' | 'filters' | 'settings' | 'generate'>('')
 const draft = ref<Account>()
 const index = ref(-1)
+const deleteLinkedCount = ref(0)
 const error = ref(''),
   loadError = ref('')
 const busy = ref(false)
@@ -159,11 +160,11 @@ async function commit(account?: Account) {
     let id = ''
     if (account) id = await invoke<string>('save', { account })
     else {
-      if (!detail.value || modal.value !== 'delete') return
+      if (!draft.value || modal.value !== 'delete') return
       await invoke('remove', {
-        id: detail.value.id,
-        revision: detail.value.revision,
-        linked: detail.value.kind === 'email' ? linked.value.length : 0,
+        id: draft.value.id,
+        revision: draft.value.revision,
+        linked: deleteLinkedCount.value,
       })
     }
     close()
@@ -228,13 +229,14 @@ onUnmounted(() => {
   window.removeEventListener('focus', updateDay)
   window.removeEventListener('keydown', shortcut)
 })
-function editAccount() {
-  draft.value = detail.value
-  modal.value = 'edit'
-}
-function editStatus(i: number) {
-  index.value = i
-  modal.value = 'status'
+function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1) {
+  const account = detail.value
+  if (!account) return
+  // Date-based filters can replace the selected detail while the dialog is open.
+  draft.value = account
+  index.value = statusIndex
+  deleteLinkedCount.value = action === 'delete' && account.kind === 'email' ? linked.value.length : 0
+  modal.value = action
 }
 </script>
 
@@ -340,9 +342,9 @@ function editStatus(i: number) {
       :account="detail"
       :linked="linked"
       :today="today"
-      @edit="editAccount"
-      @remove="modal = 'delete'"
-      @status="editStatus"
+      @edit="openAccountModal('edit')"
+      @remove="openAccountModal('delete')"
+      @status="openAccountModal('status', $event)"
       @go="go"
       @child="add(items.find((a) => a.id === selected))"
     />
@@ -374,8 +376,8 @@ function editStatus(i: number) {
     @submit="commit"
   />
   <StatusEditor
-    v-if="modal === 'status' && detail"
-    :account="detail"
+    v-if="modal === 'status' && draft"
+    :account="draft"
     :index="index"
     :names="names"
     :busy="busy"
@@ -391,13 +393,11 @@ function editStatus(i: number) {
     @close="close"
     @apply="apply"
   />
-  <Modal v-if="modal === 'delete' && detail" title="删除账号" small :busy="busy" @close="close">
+  <Modal v-if="modal === 'delete' && draft" title="删除账号" small :busy="busy" @close="close">
     <div class="scroll stack">
-      <p>确定永久删除「{{ detail.name }}」和对应的账号信息吗？此操作无法撤销。</p>
-      <strong>{{ detail.login }}</strong>
-      <p v-if="linked.length && detail.kind === 'email'">
-        将解除与 {{ linked.length }} 个平台账号的关联，平台账号会保留。
-      </p>
+      <p>确定永久删除「{{ draft.name }}」和对应的账号信息吗？此操作无法撤销。</p>
+      <strong>{{ draft.login }}</strong>
+      <p v-if="deleteLinkedCount">将解除与 {{ deleteLinkedCount }} 个平台账号的关联，平台账号会保留。</p>
       <p v-if="error" class="error">{{ error }}</p>
     </div>
     <footer>

@@ -321,6 +321,63 @@ try {
   await click('锁定账号库')
   await el('.gate').waitFor()
   assert.equal(await el('.detail').count(), 0)
+
+  // Keep the original action target when the future-status filter changes at midnight.
+  const setDay = async (day) => {
+    await page.clock.setFixedTime(new Date(2030, 0, day, 12))
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  }
+  await page.evaluate(() => localStorage.removeItem('lastPath'))
+  await page.reload()
+  await setDay(1)
+  await enter()
+  for (const [name, expires] of [
+    ['A', '2030-01-02'],
+    ['B', '2030-01-03'],
+  ]) {
+    await click('添加账号')
+    await page.getByPlaceholder('如 Gmail').fill(name)
+    await page.getByPlaceholder('name@example.com').fill(name + '@example.com')
+    await click('保存账号')
+    await click('添加状态')
+    await combo('状态名称').fill('状态' + name)
+    await dateInput('到期日期').fill(expires)
+    await click('保存状态')
+  }
+  await el('.account').filter({ hasText: 'A@example.com' }).click()
+  await click('添加平台')
+  await page.getByPlaceholder('如 Instagram').fill('Child')
+  await click('保存账号')
+  await el('.relation').click()
+  await page.getByTitle('筛选账号').click()
+  await combo('状态期限').click()
+  await option('未到期').click()
+  await click('应用筛选')
+  assert.equal(await el('.account').count(), 2)
+
+  await page.getByTitle('删除账号').click()
+  assert.equal(await el('dialog strong').innerText(), 'A@example.com')
+  await setDay(2)
+  await el('.detail h2').filter({ hasText: /^B$/ }).waitFor()
+  assert.equal(await el('dialog strong').innerText(), 'A@example.com')
+  assert.match(await el('dialog').innerText(), /将解除与 1 个平台账号/)
+  await click('确认删除')
+  await el('dialog').waitFor({ state: 'detached' })
+  assert.deepEqual(await el('.account strong').allTextContents(), ['B'])
+
+  await el('.status summary').click()
+  await click('编辑状态')
+  await el('dialog textarea').fill('跨天后保留草稿')
+  await setDay(3)
+  await el('.directory .empty').waitFor()
+  assert.equal(await el('dialog textarea').inputValue(), '跨天后保留草稿')
+  await click('保存状态')
+  await el('dialog').waitFor({ state: 'detached' })
+  await el('nav button').first().click()
+  assert.deepEqual((await el('.account strong').allTextContents()).sort(), ['B', 'Child'])
+  await el('.account').filter({ hasText: 'B@example.com' }).click()
+  await el('.status summary').click()
+  await page.getByText('跨天后保留草稿', { exact: true }).waitFor()
   assert.deepEqual(errors, [])
   console.log('Desktop interaction checks passed')
 } finally {
