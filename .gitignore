@@ -7,3 +7,6 @@ src-tauri/gen/
 *.sqlite*
 *.db
 src-tauri/xcrun_db
+
+# Local Cargo build directory overrides
+/.cargo/config.toml
