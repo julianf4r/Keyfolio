@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { ref, watchEffect } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watchEffect } from 'vue'
 import { RefreshCw, Check, Copy } from '@lucide/vue'
-import { generate, classes } from './model'
+import { generate, classes, minPasswordLength as min, maxPasswordLength as max } from './model'
 import { copy, message } from './ui'
-defineProps<{ standalone?: boolean }>()
+const props = defineProps<{ standalone?: boolean }>()
 defineEmits<{ use: [password: string] }>()
+const panel = useTemplateRef('panel')
+onMounted(() => {
+  if (!props.standalone) panel.value?.scrollIntoView({ block: 'nearest' })
+})
 const length = ref(20)
+const sliderLength = computed({
+  get: () => Math.min(max, Math.max(min, Math.round(length.value))),
+  set: (value: number) => (length.value = value),
+})
+const progress = computed(() => ((sliderLength.value - min) / (max - min)) * 100 + '%')
 const enabled = ref([true, true, true, true])
 const clear = ref(true)
 const password = ref('')
@@ -15,9 +24,9 @@ function roll() {
 watchEffect(roll)
 </script>
 <template>
-  <div class="generator stack">
+  <div class="generator stack" ref="panel">
     <div class="row">
-      <code class="grow">{{ password || '请选择字符类型及 8–128 位长度' }}</code>
+      <code class="grow">{{ password || `请选择字符类型及 ${min}–${max} 位长度` }}</code>
       <button type="button" class="icon" title="重新生成" @click="roll"><RefreshCw /></button>
       <button
         type="button"
@@ -30,14 +39,22 @@ watchEffect(roll)
       </button>
     </div>
     <div class="row">
-      长度 <input type="range" aria-label="密码长度" min="8" max="128" v-model.number="length" />
-      <input aria-label="输入密码长度" type="number" min="8" max="128" v-model.number="length" />
+      长度
+      <input
+        type="range"
+        aria-label="密码长度"
+        :min="min"
+        :max="max"
+        v-model.number="sliderLength"
+        :style="{ '--progress': progress }"
+      />
+      <input aria-label="输入密码长度" type="number" :min="min" :max="max" v-model.number="length" />
     </div>
     <div class="choices">
-      <label v-for="([name], i) in classes" :key="name"
-        ><input type="checkbox" v-model="enabled[i]" />{{ name }}</label
-      >
-      <label><input type="checkbox" v-model="clear" />排除易混淆字符</label>
+      <label v-for="([name], i) in classes" :key="name">
+        <input type="checkbox" v-model="enabled[i]" /><Check aria-hidden="true" />{{ name }}
+      </label>
+      <label><input type="checkbox" v-model="clear" /><Check aria-hidden="true" />排除易混淆字符</label>
     </div>
     <div class="row" v-if="message || !standalone">
       <small>{{ message }}</small>

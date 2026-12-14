@@ -92,6 +92,8 @@ export function matches(a: Summary, f: ReturnType<typeof filters>, today: string
   return (!f.since || created >= f.since) && (!f.until || created <= f.until)
 }
 
+export const minPasswordLength = 8
+export const maxPasswordLength = 128
 export const classes = [
   ['大写字母', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'],
   ['小写字母', 'abcdefghijklmnopqrstuvwxyz'],
@@ -110,7 +112,13 @@ export function generate(length: number, enabled: boolean[], clear: boolean) {
   const groups = classes
     .filter((_, i) => enabled[i])
     .map(([, chars]) => (clear ? chars.replace(/[Il1O0o]/g, '') : chars))
-  if (!groups.length || !Number.isInteger(length) || length < 8 || length > 128) return ''
+  if (
+    !groups.length ||
+    !Number.isInteger(length) ||
+    length < minPasswordLength ||
+    length > maxPasswordLength
+  )
+    return ''
   const pick = (group: string) => group[randomIndex(group.length)]
   const out = groups.map(pick)
   const all = groups.join('')

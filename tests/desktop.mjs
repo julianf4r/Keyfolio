@@ -109,7 +109,26 @@ try {
   await page.getByTitle('Gmail', { exact: true }).click()
   await page.getByPlaceholder('name@example.com').fill('alicia@example.com')
   await click('生成密码')
+  assert.ok(
+    await el('.generator').evaluate(
+      (panel) =>
+        panel.getBoundingClientRect().bottom <=
+        document.querySelector('dialog footer').getBoundingClientRect().top,
+    ),
+  )
+  const slider = page.getByRole('slider', { name: '密码长度' })
+  const lengthInput = page.getByRole('spinbutton', { name: '输入密码长度' })
+  const generated = el('.generator code')
+  await lengthInput.fill('32')
+  assert.equal(await slider.inputValue(), '32')
+  await slider.press('ArrowRight')
+  assert.equal(await lengthInput.inputValue(), '33')
+  assert.equal((await generated.innerText()).length, 33)
+  await page.getByRole('checkbox', { name: '符号' }).press('Space')
+  assert.match(await generated.innerText(), /^[A-Za-z0-9]{33}$/)
+  await shot('generator-light')
   await click('使用此密码')
+  assert.equal((await el('#password').inputValue()).length, 33)
   await click('双重验证与备用码')
   await page.getByLabel('TOTP 密钥', { exact: true }).fill('JBSWY3DPEHPK3PXP')
   await click('保存账号')
@@ -159,6 +178,25 @@ try {
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   )
   await shot('dark')
+  await click('密码生成器')
+  await click('排除易混淆字符')
+  assert.equal(await page.getByRole('checkbox', { name: '排除易混淆字符' }).isChecked(), false)
+  await lengthInput.fill('')
+  assert.equal(await slider.inputValue(), '8')
+  const bounds = await slider.boundingBox()
+  const y = bounds.y + bounds.height / 2
+  await page.mouse.move(bounds.x + 9, y)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + bounds.width / 2, y, { steps: 5 })
+  await page.mouse.up()
+  assert.equal(await lengthInput.inputValue(), '68')
+  assert.equal((await generated.innerText()).length, 68)
+  await shot('generator-dark')
+  await slider.press('End')
+  assert.equal(await lengthInput.inputValue(), '128')
+  await slider.press('Home')
+  assert.equal(await lengthInput.inputValue(), '8')
+  await page.getByTitle('关闭', { exact: true }).click()
   await click('编辑')
   await shot('edit')
   await el('.pick-icon').click()
