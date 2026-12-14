@@ -1,64 +1,77 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Modal from './Modal.vue'
+import Choice from './Choice.vue'
+import DatePicker from './DatePicker.vue'
 import { filters, type Summary } from './model'
 const props = defineProps<{ model: ReturnType<typeof filters>; names: string[]; emails: Summary[] }>()
 defineEmits<{ close: []; apply: [value: ReturnType<typeof filters>] }>()
 const f = ref({ ...props.model })
+const statuses = computed(
+  () =>
+    [
+      ['', '所有状态'],
+      ['-', '无状态'],
+      ...props.names.map((name) => ['+' + name, name] as const),
+    ] as const,
+)
+const parents = computed(
+  () =>
+    [
+      ['', '不限'],
+      ['none', '未关联邮箱'],
+      ...props.emails.map((a) => [a.id, a.name + ' · ' + a.login] as const),
+    ] as const,
+)
+const expiry = [
+  ['', '不限'],
+  ['due', '已到期'],
+  ['future', '未到期'],
+  ['none', '无期限'],
+] as const
+const configured = [
+  ['', '不限'],
+  ['yes', '已设置'],
+  ['no', '未设置'],
+] as const
+const recovery = [
+  ['', '不限'],
+  ['phone', '有辅助电话'],
+  ['mail', '有辅助邮箱'],
+  ['none', '均未设置'],
+] as const
+watch(
+  () => f.value.status,
+  (status) => {
+    if (status === '-') f.value.expires = ''
+  },
+)
 </script>
 <template>
   <Modal title="筛选账号" @close="$emit('close')">
     <form class="modal-form" @submit.prevent="$emit('apply', f)">
-      <div class="scroll stack">
+      <div class="scroll stack filter-fields">
         <div class="two">
+          <label>当前状态<Choice label="当前状态" v-model="f.status" :options="statuses" /></label>
           <label
-            >当前状态
-            <select v-model="f.status" @change="f.status === '-' && (f.expires = '')">
-              <option value="">所有状态</option>
-              <option value="-">无状态</option>
-              <option v-for="name in names" :key="name" :value="'+' + name">{{ name }}</option>
-            </select>
-          </label>
-          <label
-            >状态期限
-            <select v-model="f.expires" :disabled="f.status === '-'">
-              <option value="">不限</option>
-              <option value="due">已到期</option>
-              <option value="future">未到期</option>
-              <option value="none">无期限</option>
-            </select>
-          </label>
+            >状态期限<Choice
+              label="状态期限"
+              v-model="f.expires"
+              :options="expiry"
+              :disabled="f.status === '-'"
+          /></label>
         </div>
         <label
-          >平台账号的关联邮箱
-          <select v-model="f.parent">
-            <option value="">不限</option>
-            <option value="none">未关联邮箱</option>
-            <option v-for="a in emails" :key="a.id" :value="a.id">{{ a.name }} · {{ a.login }}</option>
-          </select>
-        </label>
+          >平台账号的关联邮箱<Choice label="平台账号的关联邮箱" v-model="f.parent" :options="parents"
+        /></label>
         <div class="two">
-          <label v-for="k in ['otp', 'codes'] as const" :key="k"
-            >{{ k === 'otp' ? 'TOTP' : '备用码' }}
-            <select v-model="f[k]">
-              <option value="">不限</option>
-              <option value="yes">已设置</option>
-              <option value="no">未设置</option>
-            </select>
-          </label>
+          <label>TOTP<Choice label="TOTP" v-model="f.otp" :options="configured" /></label>
+          <label>备用码<Choice label="备用码" v-model="f.codes" :options="configured" /></label>
         </div>
-        <label
-          >辅助信息
-          <select v-model="f.recovery">
-            <option value="">不限</option>
-            <option value="phone">有辅助电话</option>
-            <option value="mail">有辅助邮箱</option>
-            <option value="none">均未设置</option>
-          </select>
-        </label>
+        <label>辅助信息<Choice label="辅助信息" v-model="f.recovery" :options="recovery" /></label>
         <div class="two">
-          <label>添加日期从<input type="date" v-model="f.since" :max="f.until" /></label>
-          <label>至<input type="date" v-model="f.until" :min="f.since" /></label>
+          <label>添加日期从<DatePicker label="添加日期从" v-model="f.since" :max="f.until" /></label>
+          <label>至<DatePicker label="添加日期至" v-model="f.until" :min="f.since" /></label>
         </div>
       </div>
       <footer>

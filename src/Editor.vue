@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
 import { computed, ref } from 'vue'
 import { Eye, EyeOff, Dices, Upload, ChevronDown, Link2 } from '@lucide/vue'
 import Modal from './Modal.vue'
@@ -8,6 +9,13 @@ import { clone, type Account, type Summary } from './model'
 import { services, serviceIcon } from './ui'
 const props = defineProps<{ account: Account; emails: Summary[]; busy: boolean; error: string }>()
 defineEmits<{ close: []; submit: [value: Account] }>()
+const parents = computed(
+  () =>
+    [
+      ['', '不关联'],
+      ...props.emails.map((email) => [email.id, email.name + ' · ' + email.login] as const),
+    ] as const,
+)
 const form = ref(clone(props.account))
 const visible = ref(false)
 const revealKey = ref(false)
@@ -121,12 +129,7 @@ function applyPassword(password: string) {
         </div>
         <label v-if="form.kind === 'platform'">
           <span class="row"><Link2 />关联邮箱</span>
-          <select v-model="form.parent">
-            <option value="">不关联</option>
-            <option v-for="email in emails" :key="email.id" :value="email.id">
-              {{ email.name }} · {{ email.login }}
-            </option>
-          </select>
+          <Choice label="关联邮箱" v-model="form.parent" :options="parents" />
         </label>
         <label
           >{{ form.kind === 'email' ? '邮箱地址' : '账号名' }}

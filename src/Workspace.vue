@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import {
@@ -290,13 +291,19 @@ function editStatus(i: number) {
         <div class="row result-info">
           <small>{{ results.length }} 个账号</small>
           <button class="link" v-if="activeCount" @click="criteria = filters()">清除筛选</button>
-          <label class="sort end"
-            ><ArrowDownWideNarrow /><select v-model="sort" aria-label="排序">
-              <option value="updated">最近更新</option>
-              <option value="created">最近添加</option>
-              <option value="name">名称排序</option>
-            </select></label
+          <Choice
+            class="end"
+            label="排序"
+            compact
+            v-model="sort"
+            :options="[
+              ['updated', '最近更新'],
+              ['created', '最近添加'],
+              ['name', '名称排序'],
+            ]"
           >
+            <ArrowDownWideNarrow />
+          </Choice>
         </div>
       </div>
       <div class="scroll list" v-if="results.length">

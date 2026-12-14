@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Choice from './Choice.vue'
 import { ref, onMounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import {
@@ -85,11 +86,16 @@ async function enter() {
   <Workspace v-if="data" :initial="data" :path="path" @locked="data = null" @moved="remember" />
   <main v-else class="gate">
     <div class="gate-corner">
-      <select aria-label="主题" v-model="theme">
-        <option value="system">跟随系统</option>
-        <option value="light">浅色</option>
-        <option value="dark">深色</option>
-      </select>
+      <Choice
+        label="主题"
+        compact
+        v-model="theme"
+        :options="[
+          ['system', '跟随系统'],
+          ['light', '浅色'],
+          ['dark', '深色'],
+        ]"
+      />
     </div>
     <form class="gate-box" @submit.prevent="enter">
       <img src="/mark.svg" width="68" height="68" alt="" />

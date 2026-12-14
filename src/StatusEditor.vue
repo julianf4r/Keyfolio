@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import Choice from './Choice.vue'
+import DatePicker from './DatePicker.vue'
+import { computed, ref } from 'vue'
 import { Trash2 } from '@lucide/vue'
 import { clone, day, type Account } from './model'
 import Modal from './Modal.vue'
@@ -14,6 +16,7 @@ const emit = defineEmits<{ close: []; submit: [value: Account] }>()
 const entry = ref(
   clone(props.account.statuses[props.index] || { name: '', note: '', changed: day(), expires: '' }),
 )
+const names = computed(() => props.names.map((name) => [name, name] as const))
 const removing = ref(false)
 function save() {
   if (props.busy) return
@@ -36,20 +39,20 @@ function save() {
         <p v-if="removing">确定移除「{{ account.statuses[index].name }}」及其备注？</p>
         <template v-else>
           <label
-            >状态名称<input
-              autofocus
-              required
-              maxlength="50"
+            >状态名称<Choice
+              label="状态名称"
+              editable
               v-model="entry.name"
-              list="names"
+              :options="names"
               placeholder="如 待验证、临时受限"
           /></label>
-          <datalist id="names"><option v-for="s in names" :key="s" :value="s" /></datalist>
           <label>状态备注<textarea rows="3" v-model="entry.note"></textarea></label>
           <div class="two">
-            <label>更改日期<input type="date" required v-model="entry.changed" :max="day()" /></label>
             <label
-              >到期日期（可选）<input type="date" v-model="entry.expires" :min="entry.changed"
+              >更改日期<DatePicker label="更改日期" required v-model="entry.changed" :max="day()"
+            /></label>
+            <label
+              >到期日期（可选）<DatePicker label="到期日期" v-model="entry.expires" :min="entry.changed"
             /></label>
           </div>
         </template>
