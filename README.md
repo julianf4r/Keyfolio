@@ -28,3 +28,15 @@ pnpm tauri dev
 ```
 
 运行 `pnpm tauri build` 构建桌面应用。
+
+## 自动发布与验证
+
+推送 Git 标签后，[构建工作流](.github/workflows/build.yml) 会分别生成 Windows AMD64 安装包（`.exe`）和 macOS ARM64 磁盘映像（`.dmg`）。两个平台的安装包都通过 GitHub 构建证明验证后，工作流会自动发布对应标签的 GitHub Release，附上两个安装包和各自的签名证明。
+
+从 Release 下载所需的安装包和同平台的 `.sigstore.json` 文件，在下载目录用 [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) 复验。将示例中的安装包和证明文件名、仓库和标签替换为实际值。
+
+```sh
+gh attestation verify Keyfolio_0.1.0_aarch64.dmg --bundle Keyfolio-macos-arm64.sigstore.json --repo OWNER/REPO --signer-workflow OWNER/REPO/.github/workflows/build.yml --source-ref refs/tags/v0.1.0
+```
+
+[GitHub 构建证明](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) 用于确认文件来源和完整性，无需配置开发者证书。私有和内部仓库需要 GitHub Enterprise Cloud。工作流未配置 Windows Authenticode 签名或 Apple Developer ID 签名与公证。
