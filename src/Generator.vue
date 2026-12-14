@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef, watchEffect } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch, watchEffect } from 'vue'
 import { RefreshCw, Check, Copy } from '@lucide/vue'
 import { generate, classes, minPasswordLength as min, maxPasswordLength as max } from './model'
 import { copy, message } from './ui'
@@ -18,6 +18,10 @@ const progress = computed(() => ((sliderLength.value - min) / (max - min)) * 100
 const enabled = ref([true, true, true, true])
 const clear = ref(true)
 const password = ref('')
+const preview = useTemplateRef('preview')
+watch(password, () => {
+  if (preview.value) preview.value.scrollTop = 0
+})
 function roll() {
   password.value = generate(length.value, enabled.value, clear.value)
 }
@@ -26,7 +30,9 @@ watchEffect(roll)
 <template>
   <div class="generator stack" ref="panel">
     <div class="row">
-      <code class="grow">{{ password || `请选择字符类型及 ${min}–${max} 位长度` }}</code>
+      <code ref="preview" class="grow" tabindex="0"
+        ><span>{{ password || `请选择字符类型及 ${min}–${max} 位长度` }}</span></code
+      >
       <button type="button" class="icon" title="重新生成" @click="roll"><RefreshCw /></button>
       <button
         type="button"
@@ -64,16 +70,11 @@ watchEffect(roll)
         <input type="checkbox" v-model="enabled[i]" /><Check aria-hidden="true" />{{ name }}
       </label>
       <label><input type="checkbox" v-model="clear" /><Check aria-hidden="true" />排除易混淆字符</label>
+      <small v-if="standalone" class="grow truncate" role="status" :title="message">{{ message }}</small>
     </div>
-    <div class="row" v-if="message || !standalone">
+    <div class="row" v-if="!standalone">
       <small>{{ message }}</small>
-      <button
-        v-if="!standalone"
-        type="button"
-        class="primary end"
-        :disabled="!password"
-        @click="$emit('use', password)"
-      >
+      <button type="button" class="primary end" :disabled="!password" @click="$emit('use', password)">
         <Check />使用此密码
       </button>
     </div>

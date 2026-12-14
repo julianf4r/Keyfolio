@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Copy } from '@lucide/vue'
 import { copy, notify } from './ui'
 const props = defineProps<{ id: string }>()
@@ -8,6 +8,11 @@ const code = ref(''),
   left = ref(0),
   period = ref(30),
   error = ref('')
+const displayedCode = computed(() => {
+  const value = code.value || '······'
+  const middle = Math.ceil(value.length / 2)
+  return value.slice(0, middle) + ' ' + value.slice(middle)
+})
 let expires = 0,
   pending = false,
   timer: number
@@ -16,7 +21,11 @@ async function tick() {
   if (pending) return
   if (now() >= expires || expires - now() > period.value) {
     pending = true
-    code.value = ''
+    // Swap fast responses in one paint. Never paint an expired code while waiting.
+    const frame = requestAnimationFrame(() => {
+      code.value = ''
+      left.value = 0
+    })
     try {
       const result = await invoke<[string, number, number]>('otp', { id: props.id })
       code.value = result[0]
@@ -24,9 +33,11 @@ async function tick() {
       period.value = result[2]
       error.value = ''
     } catch (e) {
+      code.value = ''
       error.value = String(e)
       expires = now() + 5
     } finally {
+      cancelAnimationFrame(frame)
       pending = false
     }
   }
@@ -51,13 +62,10 @@ onUnmounted(() => clearInterval(timer))
     <div class="grow">
       <small>动态验证码</small>
       <div class="error" v-if="error">{{ error }}</div>
-      <strong v-else
-        >{{ code.slice(0, Math.ceil(code.length / 2)) }}
-        {{ code.slice(Math.ceil(code.length / 2)) }}</strong
-      >
+      <strong v-else :aria-busy="!code">{{ displayedCode }}</strong>
     </div>
-    <span v-if="code" class="countdown" :style="{ '--remaining': (left / period) * 360 + 'deg' }">{{
-      left
+    <span class="countdown" :style="{ '--remaining': (code ? left / period : 0) * 360 + 'deg' }">{{
+      code ? left : '–'
     }}</span>
     <button class="icon" title="复制验证码" :disabled="!code" @click="copyOtp"><Copy /></button>
   </div>

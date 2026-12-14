@@ -114,6 +114,12 @@ try {
             window.copied = args.text
             return
           case 'otp':
+            if (window.delayOtp) {
+              await new Promise((resolve) => {
+                window.finishOtp = resolve
+              })
+              return ['87654321', Math.floor(Date.now() / 1000) + 30, 30]
+            }
             return ['123456', Math.floor(Date.now() / 1000) + 30, 30]
           case 'lock':
             return
@@ -124,6 +130,17 @@ try {
     }
   })
   const el = (s) => page.locator(s)
+  const positions = (...selectors) =>
+    page.evaluate(
+      (selectors) =>
+        selectors.map((selector) => {
+          const node = document.querySelector(selector)
+          if (!node) return null
+          const { x, y, width, height } = node.getBoundingClientRect()
+          return [x, y, width, height]
+        }),
+      selectors,
+    )
   const click = (text) => page.getByText(text, { exact: true }).first().click()
   const shot = async (name) => {
     if (process.env.SCREENSHOTS)
@@ -180,6 +197,19 @@ try {
   const slider = page.getByRole('slider', { name: '密码长度' })
   const lengthInput = page.getByRole('spinbutton', { name: '输入密码长度' })
   const generated = el('.generator code')
+  const generatorPositions = () =>
+    positions(
+      'dialog',
+      '.generator',
+      '.generator code',
+      '.generator input[type=range]',
+      '.generator .choices',
+    )
+  const inline = await generatorPositions()
+  for (const length of ['8', '128', '7', '64']) {
+    await lengthInput.fill(length)
+    assert.deepEqual(await generatorPositions(), inline)
+  }
   await lengthInput.fill('32')
   assert.equal(await slider.inputValue(), '32')
   await slider.press('ArrowRight')
@@ -251,19 +281,37 @@ try {
   assert.equal(await page.getByRole('checkbox', { name: '排除易混淆字符' }).isChecked(), false)
   await lengthInput.fill('')
   assert.equal(await slider.inputValue(), '8')
+  const standalone = await generatorPositions()
   const bounds = await slider.boundingBox()
   const y = bounds.y + bounds.height / 2
   await page.mouse.move(bounds.x + 9, y)
   await page.mouse.down()
-  await page.mouse.move(bounds.x + bounds.width / 2, y, { steps: 5 })
+  for (const fraction of [0.25, 0.5, 0.75, 1, 0.5]) {
+    await page.mouse.move(bounds.x + bounds.width * fraction, y, { steps: 4 })
+    assert.deepEqual(await generatorPositions(), standalone)
+  }
   await page.mouse.up()
   assert.equal(await lengthInput.inputValue(), '68')
   assert.equal((await generated.innerText()).length, 68)
   await shot('generator-dark')
   await slider.press('End')
   assert.equal(await lengthInput.inputValue(), '128')
+  assert.deepEqual(await generatorPositions(), standalone)
+  assert.ok(
+    await generated.evaluate((node) => {
+      node.scrollTop = node.scrollHeight
+      return node.scrollTop > 0 && node.scrollWidth === node.clientWidth
+    }),
+  )
+  await el('.generator [title="复制密码"]').click()
+  assert.equal(await page.evaluate(() => window.copied), await generated.textContent())
+  assert.equal((await generated.textContent()).length, 128)
+  await page.getByTitle('重新生成').click()
+  assert.equal(await generated.evaluate((node) => node.scrollTop), 0)
+  assert.deepEqual(await generatorPositions(), standalone)
   await slider.press('Home')
   assert.equal(await lengthInput.inputValue(), '8')
+  assert.deepEqual(await generatorPositions(), standalone)
   await page.getByTitle('关闭', { exact: true }).click()
   await click('编辑')
   await shot('edit')
@@ -797,6 +845,27 @@ try {
   await el('.otp').waitFor()
   assert.equal(await detailTitle('复制密码').count(), 0)
 
+  // Hold the next tick across a paint and verify that controls below the code stay put.
+  const otpPositions = () =>
+    positions('.otp', '.otp strong', '.otp .countdown', '.otp button', '.detail .section-title')
+  await el('.otp strong')
+    .filter({ hasText: /123\s*456/ })
+    .waitFor()
+  const beforeRefresh = await otpPositions()
+  await page.evaluate(() => {
+    window.delayOtp = true
+  })
+  await page.clock.setFixedTime(new Date(await page.evaluate(() => Date.now() + 31000)))
+  await page.waitForFunction(() => !!window.finishOtp)
+  await page.waitForFunction(() => document.querySelector('.otp button').disabled)
+  assert.deepEqual(await otpPositions(), beforeRefresh)
+  assert.doesNotMatch(await el('.otp strong').innerText(), /123/)
+  await page.evaluate(() => window.finishOtp())
+  await el('.otp strong')
+    .filter({ hasText: /8765\s*4321/ })
+    .waitFor()
+  assert.deepEqual(await otpPositions(), beforeRefresh)
+  assert.ok(await el('.otp button').isEnabled())
   await click('锁定账号库')
   await page.evaluate(() => {
     window.rejectPassword = true

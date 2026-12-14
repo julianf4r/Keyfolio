@@ -671,6 +671,7 @@ code,
   letter-spacing: 0.05em;
 }
 .countdown {
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--accent);
   display: grid;
@@ -888,12 +889,27 @@ label.btn {
   scroll-margin-block: 14px;
 }
 .generator code {
+  display: flex;
+  flex-direction: column;
+  height: 3em;
+  line-height: 1.5;
+  overflow: auto;
+  overscroll-behavior: contain;
+  word-break: break-all;
   font-size: 15px;
   letter-spacing: 0.035em;
   color: var(--accent);
 }
+.generator code span {
+  flex-shrink: 0;
+  margin-block: auto;
+}
 .generator .choices {
   column-gap: 22px;
+}
+.generator .choices small {
+  align-self: center;
+  text-align: right;
 }
 .generator .choices label {
   position: relative;

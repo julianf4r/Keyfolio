@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "title": "钥簿", "width": 1160, "height": 760, "minWidth": 860, "minHeight": 600 }
+      { "title": "钥簿", "width": 1420, "height": 1000, "minWidth": 860, "minHeight": 600 }
     ],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'"
