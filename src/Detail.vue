@@ -75,8 +75,14 @@ const more = computed(
             <button class="subtle end" @click="$emit('status', i)"><Pencil />编辑状态</button>
           </div>
           <Field label="状态备注" :value="s.note" />
-          <Field label="更改日期" :value="s.changed" />
-          <Field label="到期日期" :value="s.expires" />
+          <div class="dates">
+            <span
+              >更改日期 <time :datetime="s.changed">{{ s.changed }}</time></span
+            >
+            <span v-if="s.expires"
+              >到期日期 <time :datetime="s.expires">{{ s.expires }}</time></span
+            >
+          </div>
         </details>
       </div>
       <p v-else class="hint">暂无状态</p>
@@ -98,10 +104,13 @@ const more = computed(
       </div>
       <p v-else class="hint">尚未关联平台账号</p>
     </section>
-    <details class="dates">
-      <summary><ChevronDown />更新于 {{ dateTime(account.updated) }}</summary>
-      <Field label="添加日期" :value="dateTime(account.created)" />
-      <Field label="更新日期" :value="dateTime(account.updated)" />
-    </details>
+    <div class="dates">
+      <span
+        >添加日期 <time :datetime="account.created">{{ dateTime(account.created) }}</time></span
+      >
+      <span
+        >更新日期 <time :datetime="account.updated">{{ dateTime(account.updated) }}</time></span
+      >
+    </div>
   </article>
 </template>
