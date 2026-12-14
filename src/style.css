@@ -582,6 +582,9 @@ aside button.current:hover:not(:disabled) {
   opacity: 0.6;
   stroke-width: 1.45;
 }
+.refresh-state {
+  grid-column: 2 / -1;
+}
 .welcome h2 {
   margin-top: 10px;
 }

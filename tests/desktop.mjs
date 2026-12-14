@@ -438,6 +438,91 @@ try {
   assert.equal(await page.getByText('恢复到新库').count(), 0)
   await click('锁定账号库')
   await el('.gate').waitFor()
+  // A committed write must invalidate the old screen before the next list arrives.
+  await page.evaluate(() => localStorage.removeItem('lastPath'))
+  await page.reload()
+  await enter()
+  await click('添加账号')
+  await page.getByPlaceholder('如 Gmail').fill('旧名称')
+  await page.getByPlaceholder('name@example.com').fill('test@example.com')
+  await el('#password').fill('old-fixture')
+  await click('保存账号')
+  await page.getByTitle('显示密码', { exact: true }).click()
+  await page.getByText('old-fixture', { exact: true }).waitFor()
+  await page.evaluate(() => {
+    const ipc = window.__TAURI_INTERNALS__
+    const invoke = ipc.invoke
+    window.writes = []
+    window.failList = true
+    window.failWrite = true
+    window.delayList = true
+    ipc.invoke = async (cmd, args) => {
+      if (cmd === 'save' && window.failWrite) throw '写入失败'
+      if (cmd === 'save' || cmd === 'remove') window.writes.push(cmd)
+      if (cmd === 'list') {
+        if (window.delayList) {
+          window.delayList = false
+          await new Promise((resolve) => {
+            window.releaseList = resolve
+          })
+        }
+        if (window.failList) throw '列表读取失败'
+      }
+      return invoke(cmd, args)
+    }
+  })
+  const checkInvalidated = async () => {
+    assert.equal(await el('.detail').count(), 0)
+    assert.equal(await page.getByTitle('复制密码', { exact: true }).count(), 0)
+    assert.equal(await el('.account').count(), 0)
+    assert.equal(await page.getByText('添加第一个账号').count(), 0)
+  }
+  await click('编辑')
+  await page.getByPlaceholder('如 Gmail').fill('新名称')
+  await el('#password').fill('new-fixture')
+  await click('保存账号')
+  await el('dialog .error').filter({ hasText: '写入失败' }).waitFor()
+  assert.equal(await el('#password').inputValue(), 'new-fixture')
+  assert.equal(await page.evaluate(() => window.releaseList === undefined), true)
+  await page.evaluate(() => {
+    window.failWrite = false
+  })
+  await click('保存账号')
+  await page.waitForFunction(() => !!window.releaseList)
+  await checkInvalidated()
+  await page.evaluate(() => window.releaseList())
+  await page.getByText('已保存修改，列表刷新失败').waitFor()
+  await page.getByText('列表读取失败', { exact: true }).waitFor()
+  await checkInvalidated()
+  await page.keyboard.press('Control+n')
+  assert.equal(await el('dialog').count(), 0)
+  await click('重新加载')
+  await page.getByText('列表读取失败', { exact: true }).waitFor()
+  await checkInvalidated()
+  await page.evaluate(() => {
+    window.failList = false
+  })
+  await click('重新加载')
+  await el('.detail h2').filter({ hasText: '新名称' }).waitFor()
+  await page.getByTitle('复制密码', { exact: true }).click()
+  assert.equal(await page.evaluate(() => window.copied), 'new-fixture')
+
+  await page.evaluate(() => {
+    window.failList = true
+  })
+  await page.getByTitle('删除账号').click()
+  await click('确认删除')
+  await page.getByText('账号已删除，列表刷新失败').waitFor()
+  await page.getByText('列表读取失败', { exact: true }).waitFor()
+  await checkInvalidated()
+  assert.ok(await el('.lock').isEnabled())
+  await page.evaluate(() => {
+    window.failList = false
+  })
+  await click('重新加载')
+  await page.getByText('添加第一个账号').waitFor()
+  assert.equal(await el('.account').count(), 0)
+  assert.deepEqual(await page.evaluate(() => window.writes), ['save', 'remove'])
   assert.deepEqual(errors, [])
   console.log('Desktop interaction checks passed')
 } finally {

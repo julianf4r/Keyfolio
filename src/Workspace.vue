@@ -110,6 +110,7 @@ const deleteLinkedCount = ref(0)
 const error = ref(''),
   loadError = ref('')
 const busy = ref(false)
+const pendingRefresh = ref<{ id: string; error: string }>()
 let request = 0
 function close() {
   modal.value = ''
@@ -145,6 +146,7 @@ async function read(id: string) {
 watch(
   [results, selected],
   ([records, id]) => {
+    if (pendingRefresh.value) return
     const desired = records.find((a) => a.id === id)?.id || records[0]?.id || ''
     if (desired !== id) selected.value = desired
     else if (desired !== detail.value?.id) read(desired)
@@ -152,7 +154,7 @@ watch(
   { immediate: true },
 )
 function add(parent?: Summary) {
-  if (readOnly.value) return
+  if (readOnly.value || pendingRefresh.value) return
   draft.value = blank(parent || section.value === 'platform' ? 'platform' : 'email', parent)
   modal.value = 'edit'
 }
@@ -161,18 +163,27 @@ function apply(f: ReturnType<typeof filters>) {
   criteria.value = f
   close()
 }
-async function reload(id = selected.value) {
-  listing.value = await invoke<Listing>('list')
-  if (readOnly.value && draft.value) close()
-  if (id && items.value.some((a) => a.id === id)) go(id)
-  if (detail.value?.id === id) await read(id)
+async function reload(id: string) {
+  if (busy.value) return
+  busy.value = true
+  pendingRefresh.value = { id, error: '' }
+  try {
+    listing.value = await invoke<Listing>('list')
+    pendingRefresh.value = undefined
+    if (id && items.value.some((a) => a.id === id)) go(id)
+    notify(id ? '已保存' : '账号已删除')
+  } catch (e) {
+    pendingRefresh.value = { id, error: String(e) || '无法读取账号库' }
+  } finally {
+    busy.value = false
+  }
 }
 async function commit(account?: Account) {
-  if (busy.value || readOnly.value) return
+  if (busy.value || readOnly.value || pendingRefresh.value) return
   busy.value = true
   error.value = ''
+  let id = ''
   try {
-    let id = ''
     if (account) id = await invoke<string>('save', { account })
     else {
       if (!draft.value || modal.value !== 'delete') return
@@ -182,18 +193,19 @@ async function commit(account?: Account) {
         linked: deleteLinkedCount.value,
       })
     }
-    close()
-    try {
-      await reload(id)
-      notify(account ? '已保存' : '账号已删除')
-    } catch (e) {
-      notify('已写入，请重新打开账号库。' + String(e))
-    }
   } catch (e) {
     error.value = String(e)
+    return
   } finally {
     busy.value = false
   }
+  // The write is final. Invalidate even in-flight detail reads before refreshing the list.
+  close()
+  ++request
+  detail.value = undefined
+  loadError.value = ''
+  listing.value = { items: [], damaged: 0 }
+  await reload(id)
 }
 async function lock() {
   if (busy.value) return
@@ -272,21 +284,25 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
           v-for="s in sections"
           :key="s.id"
           :class="{ current: section === s.id }"
+          :disabled="!!pendingRefresh"
           @click="navigate(s.id)"
         >
           <component :is="s.icon" />{{ s.label }}
-          <span class="end count" :class="{ warning: s.id === 'due' && groups.due.length }">{{
-            groups[s.id].length
-          }}</span>
+          <span
+            v-if="!pendingRefresh"
+            class="end count"
+            :class="{ warning: s.id === 'due' && groups.due.length }"
+            >{{ groups[s.id].length }}</span
+          >
         </button>
       </nav>
       <div class="side-bottom">
         <button @click="modal = 'generate'"><Dices />密码生成器</button>
-        <button @click="modal = 'settings'"><Settings2 />设置</button>
+        <button :disabled="!!pendingRefresh" @click="modal = 'settings'"><Settings2 />设置</button>
         <button class="lock" :disabled="busy" @click="lock"><LockKeyhole />锁定账号库</button>
       </div>
     </aside>
-    <section class="directory">
+    <section v-if="!pendingRefresh" class="directory">
       <div class="tools stack">
         <div class="row">
           <h1>{{ sectionName }}</h1>
@@ -365,8 +381,19 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
         <button v-if="activeCount || query" class="link" @click="reset">重置搜索与筛选</button>
       </div>
     </section>
+    <section v-if="pendingRefresh" class="empty welcome refresh-state">
+      <template v-if="pendingRefresh.error">
+        <CircleAlert />
+        <h2>{{ pendingRefresh.id ? '已保存修改' : '账号已删除' }}，列表刷新失败</h2>
+        <p class="error" role="alert">{{ pendingRefresh.error }}</p>
+        <button class="primary" :disabled="busy" @click="reload(pendingRefresh.id)">
+          <RefreshCw />重新加载
+        </button>
+      </template>
+      <p v-else role="status">正在刷新账号列表…</p>
+    </section>
     <Detail
-      v-if="detail"
+      v-else-if="detail"
       :key="detail.id + ':' + detail.revision"
       :account="detail"
       :linked="linked"
