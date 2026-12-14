@@ -24,13 +24,8 @@ export async function copy(text: string, label = '') {
   }
 }
 export const pick = (create: boolean) => invoke<string | null>('pick_file', { create })
-export const services = [
-  'Gmail',
-  'Outlook',
-  'iCloud',
-  'QQ 邮箱',
-  '网易邮箱',
-  'Proton Mail',
+export const emailServices = ['Gmail', 'Outlook', 'iCloud', 'Proton Mail']
+export const platformServices = [
   'Facebook',
   'Instagram',
   'X',
@@ -42,6 +37,7 @@ export const services = [
   'Apple',
   'Discord',
 ]
+const services = [...emailServices, ...platformServices]
 export function serviceIcon(name: string) {
   const text = name.toLowerCase()
   if (text === 'twitter' || text === 'twitter (x)') return 'X'

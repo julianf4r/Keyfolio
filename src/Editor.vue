@@ -6,7 +6,7 @@ import Modal from './Modal.vue'
 import Generator from './Generator.vue'
 import Avatar from './Avatar.vue'
 import { clone, type Account, type Summary } from './model'
-import { services, serviceIcon } from './ui'
+import { emailServices, platformServices, serviceIcon } from './ui'
 const props = defineProps<{ account: Account; emails: Summary[]; busy: boolean; error: string }>()
 defineEmits<{ close: []; submit: [value: Account] }>()
 const parents = computed(
@@ -23,9 +23,9 @@ const generator = ref(false)
 const icons = ref(false)
 const imageError = ref('')
 const uploading = ref(false)
-const group = computed(() => (form.value.kind === 'email' ? services.slice(0, 6) : services.slice(6)))
+const group = computed(() => (form.value.kind === 'email' ? emailServices : platformServices))
 function selectIcon(name: string) {
-  if (services.includes(name) && !form.value.name.trim()) form.value.name = name
+  if (group.value.includes(name) && !form.value.name.trim()) form.value.name = name
   form.value.icon = name
   icons.value = false
   imageError.value = ''
