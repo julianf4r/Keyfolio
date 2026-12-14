@@ -1,0 +1,82 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { Trash2 } from '@lucide/vue'
+import { clone, day, type Account } from './model'
+import Modal from './Modal.vue'
+const props = defineProps<{
+  account: Account
+  index: number
+  names: string[]
+  busy: boolean
+  error: string
+}>()
+const emit = defineEmits<{ close: []; submit: [value: Account] }>()
+const entry = ref(
+  clone(props.account.statuses[props.index] || { name: '', note: '', changed: day(), expires: '' }),
+)
+const removing = ref(false)
+function save() {
+  if (props.busy) return
+  const copy = clone(props.account)
+  if (removing.value) copy.statuses.splice(props.index, 1)
+  else if (props.index < 0) copy.statuses.push(entry.value)
+  else copy.statuses[props.index] = entry.value
+  emit('submit', copy)
+}
+</script>
+<template>
+  <Modal
+    small
+    :title="removing ? '移除状态' : index < 0 ? '添加状态' : '编辑状态'"
+    :busy="busy"
+    @close="$emit('close')"
+  >
+    <form class="modal-form" @submit.prevent="save">
+      <fieldset class="scroll stack" :disabled="busy">
+        <p v-if="removing">确定移除「{{ account.statuses[index].name }}」及其备注？</p>
+        <template v-else>
+          <label
+            >状态名称<input
+              autofocus
+              required
+              maxlength="50"
+              v-model="entry.name"
+              list="names"
+              placeholder="如 待验证、临时受限"
+          /></label>
+          <datalist id="names"><option v-for="s in names" :key="s" :value="s" /></datalist>
+          <label>状态备注<textarea rows="3" v-model="entry.note"></textarea></label>
+          <div class="two">
+            <label>更改日期<input type="date" required v-model="entry.changed" :max="day()" /></label>
+            <label
+              >到期日期（可选）<input type="date" v-model="entry.expires" :min="entry.changed"
+            /></label>
+          </div>
+        </template>
+        <p class="error" v-if="error" role="alert">{{ error }}</p>
+      </fieldset>
+      <footer>
+        <button
+          class="danger-text"
+          type="button"
+          v-if="index >= 0 && !removing"
+          :disabled="busy"
+          @click="removing = true"
+        >
+          <Trash2 />移除
+        </button>
+        <button
+          type="button"
+          class="end"
+          :disabled="busy"
+          @click="removing ? (removing = false) : $emit('close')"
+        >
+          取消
+        </button>
+        <button :class="removing ? 'danger' : 'primary'" :disabled="busy">
+          {{ removing ? '确认移除' : '保存状态' }}
+        </button>
+      </footer>
+    </form>
+  </Modal>
+</template>

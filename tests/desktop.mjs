@@ -1,0 +1,169 @@
+// Run against the production bundle, with a private Chrome profile and an in-memory IPC fixture.
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright-core'
+import { resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+
+const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true })
+try {
+  const page = await browser.newPage({ viewport: { width: 1160, height: 760 }, colorScheme: 'light' })
+  page.setDefaultTimeout(4500)
+  const errors = []
+  page.on('pageerror', (e) => {
+    console.error(e.message)
+    errors.push(e.message)
+  })
+  await page.route('**/*', (route) => {
+    const u = new URL(route.request().url())
+    if (u.origin !== 'https://keyfolio.test') return route.abort()
+    return route.fulfill({ path: resolve('dist', u.pathname.slice(1) || 'index.html') })
+  })
+  await page.addInitScript(() => {
+    let items = []
+    const summary = () =>
+      items.map(({ password, totp, codes, notes, phone, recovery, ...a }) => ({
+        ...a,
+        hasTotp: !!totp,
+        hasCodes: !!codes,
+        hasPhone: !!phone,
+        hasRecovery: !!recovery,
+      }))
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        const a = args?.account && JSON.parse(JSON.stringify(args.account))
+        switch (cmd) {
+          case 'default_file':
+            return ['/test/Keyfolio.sqlite3', false]
+          case 'enter':
+          case 'list':
+            return summary()
+          case 'save': {
+            const now = new Date().toISOString()
+            const updated = {
+              ...a,
+              id: a.id || crypto.randomUUID(),
+              created: a.created || now,
+              updated: now,
+              revision: a.revision + 1,
+            }
+            items = [updated, ...items.filter((i) => i.id !== a.id)]
+            return updated.id
+          }
+          case 'remove':
+            if (args.linked !== items.filter((i) => i.parent === args.id).length)
+              throw new Error('Unexpected link count')
+            items = items
+              .filter((i) => i.id !== args.id)
+              .map((i) => (i.parent === args.id ? { ...i, parent: '' } : i))
+            return
+          case 'detail':
+            return structuredClone(items.find((i) => i.id === args.id))
+          case 'copy_text':
+            window.copied = args.text
+            return
+          case 'otp':
+            return ['123456', Math.floor(Date.now() / 1000) + 30, 30]
+          case 'lock':
+            return
+          default:
+            throw new Error('Unknown command ' + cmd)
+        }
+      },
+    }
+  })
+  const el = (s) => page.locator(s)
+  const click = (text) => page.getByText(text, { exact: true }).first().click()
+  const shot = async (name) => {
+    if (process.env.SCREENSHOTS)
+      await page.screenshot({ path: resolve(tmpdir(), 'keyfolio-' + name + '.png') })
+  }
+  const enter = async () => {
+    await page.getByPlaceholder('主密码', { exact: true }).fill('demo-pass')
+    await page.getByPlaceholder('确认主密码').fill('demo-pass')
+    await click('创建账号库')
+  }
+  await page.goto('https://keyfolio.test')
+  await el('input[placeholder="确认主密码"]').waitFor()
+  await shot('gate')
+  await enter()
+  await click('添加账号')
+  await el('.pick-icon').click()
+  await page.getByTitle('Gmail', { exact: true }).click()
+  await page.getByPlaceholder('name@example.com').fill('alicia@example.com')
+  await click('生成密码')
+  await click('使用此密码')
+  await click('双重验证与备用码')
+  await page.getByLabel('TOTP 密钥', { exact: true }).fill('JBSWY3DPEHPK3PXP')
+  await click('保存账号')
+  await el('.otp').waitFor()
+  await page.getByTitle('复制验证码').click()
+  assert.equal(await page.evaluate(() => window.copied), '123456')
+  await click('添加状态')
+  await page.getByPlaceholder('如 待验证、临时受限').fill('待验证')
+  await el('input[type=date]').first().fill('2024-01-01')
+  await el('input[type=date]').last().fill('2024-02-01')
+  await click('保存状态')
+  await el('.status').waitFor()
+  for (const service of ['Facebook', 'Instagram', 'X']) {
+    await click('添加平台')
+    await page.getByPlaceholder('如 Instagram').fill(service)
+    if (service === 'Instagram')
+      await page
+        .getByPlaceholder('用户名或邮箱地址')
+        .fill('alexandra-long-login-that-would-overflow@example.com')
+    await click('保存账号')
+    await el('.relation').first().click()
+    await el('.otp').waitFor()
+  }
+  await el('.toast').waitFor({ state: 'hidden' })
+  await shot('main')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await el('html[data-theme=dark]').waitFor({ state: 'attached' })
+  await page.setViewportSize({ width: 860, height: 600 })
+  await page.waitForFunction(() => document.documentElement.clientWidth === 860)
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  await shot('dark')
+  await click('编辑')
+  await shot('edit')
+  await el('.pick-icon').click()
+  await el('input[type=file]').setInputFiles('src-tauri/icons/128x128.png')
+  await el('.pick-icon img').waitFor()
+  await click('保存账号')
+  await el('.detail header img').waitFor()
+  await page.getByTitle('复制名称').click()
+  assert.equal(await page.evaluate(() => window.copied), 'Gmail')
+  await el('.status summary').click()
+  await click('编辑状态')
+  await el('dialog textarea').fill('已联系支持')
+  await click('保存状态')
+  await el('dialog').waitFor({ state: 'detached' })
+  await el('.status summary').click()
+  await page.getByText('已联系支持').waitFor()
+  await el('.relation').first().click()
+  await page.getByTitle('删除账号').click()
+  await click('确认删除')
+  await el('dialog').waitFor({ state: 'detached' })
+  assert.equal(await el('.account').count(), 3)
+  await page.getByTitle('筛选账号').click()
+  await el('dialog select').first().selectOption('+待验证')
+  await click('应用筛选')
+  assert.equal(await el('.account').count(), 1)
+  await click('清除筛选')
+  await page.getByTitle('删除账号').click()
+  await page.getByText(/将解除与 2 个平台账号/).waitFor()
+  await click('取消')
+  assert.equal(await el('.account').count(), 3)
+  await page.getByTitle('删除账号').click()
+  await click('确认删除')
+  await el('dialog').waitFor({ state: 'detached' })
+  assert.equal(await el('.account').count(), 2)
+  await click('锁定账号库')
+  await el('.gate').waitFor()
+  assert.equal(await el('.detail').count(), 0)
+  assert.deepEqual(errors, [])
+  console.log('Desktop interaction checks passed')
+} finally {
+  await browser.close()
+}

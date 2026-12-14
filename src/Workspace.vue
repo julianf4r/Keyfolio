@@ -1,0 +1,430 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import {
+  Layers,
+  Mail,
+  Globe2,
+  Bell,
+  Dices,
+  Settings2,
+  LockKeyhole,
+  Search,
+  SlidersHorizontal,
+  Plus,
+  ArrowDownWideNarrow,
+  X,
+  CircleAlert,
+  FolderInput,
+  ShieldCheck,
+  BookKey,
+  SearchX,
+  ChevronRight,
+  Sun,
+  Moon,
+  Monitor,
+  Database,
+  RefreshCw,
+} from '@lucide/vue'
+import { day, blank, filters, matches, overdue, type Section, type Summary, type Account } from './model'
+import { pick, theme, notify, copy, message } from './ui'
+import Modal from './Modal.vue'
+import Editor from './Editor.vue'
+import StatusEditor from './StatusEditor.vue'
+import Filters from './Filters.vue'
+import Detail from './Detail.vue'
+import Avatar from './Avatar.vue'
+import Generator from './Generator.vue'
+
+const props = defineProps<{ initial: Summary[]; path: string }>()
+const emit = defineEmits<{ locked: []; moved: [path: string] }>()
+const items = ref(props.initial)
+const today = ref(day())
+const sections = [
+  { id: 'all', label: '全部账号', icon: Layers },
+  { id: 'email', label: '邮箱账号', icon: Mail },
+  { id: 'platform', label: '平台账号', icon: Globe2 },
+  { id: 'due', label: '到期提醒', icon: Bell },
+] as const
+const themes = [
+  ['system', '跟随系统', Monitor],
+  ['light', '浅色', Sun],
+  ['dark', '深色', Moon],
+] as const
+const section = ref<Section>('all')
+const sectionName = computed(() => sections.find((s) => s.id === section.value)!.label)
+const groups = computed(() => ({
+  all: items.value,
+  email: items.value.filter((a) => a.kind === 'email'),
+  platform: items.value.filter((a) => a.kind === 'platform'),
+  due: items.value.filter((a) => overdue(a, today.value)),
+}))
+const names = computed(() =>
+  Array.from(new Set(items.value.flatMap((a) => a.statuses.map((s) => s.name)))).sort(),
+)
+const query = ref('')
+const search = ref<HTMLInputElement>()
+const criteria = ref(filters())
+const activeCount = computed(() => Object.values(criteria.value).filter(Boolean).length)
+const sort = ref('updated')
+const results = computed(() => {
+  const tokens = query.value.trim().toLowerCase().split(/\s+/)
+  const records = groups.value[section.value].filter((a) => {
+    const text = [a.name, a.login, ...a.statuses.map((s) => s.name)].join(' ').toLowerCase()
+    return tokens.every((k) => text.includes(k)) && matches(a, criteria.value, today.value)
+  })
+  return records.sort((a, b) =>
+    sort.value === 'name'
+      ? a.name.localeCompare(b.name, 'zh-CN')
+      : sort.value === 'created'
+        ? b.created.localeCompare(a.created)
+        : b.updated.localeCompare(a.updated),
+  )
+})
+const selected = ref('')
+const detail = ref<Account>()
+const linked = computed(() =>
+  items.value.filter((a) =>
+    detail.value?.kind === 'email' ? a.parent === detail.value.id : a.id === detail.value?.parent,
+  ),
+)
+const modal = ref<'' | 'edit' | 'delete' | 'status' | 'filters' | 'settings' | 'generate'>('')
+const draft = ref<Account>()
+const index = ref(-1)
+const error = ref(''),
+  loadError = ref('')
+const busy = ref(false)
+let request = 0
+function close() {
+  modal.value = ''
+  draft.value = undefined
+  error.value = ''
+}
+function reset() {
+  query.value = ''
+  criteria.value = filters()
+}
+function navigate(id: Section) {
+  reset()
+  section.value = id
+  selected.value = ''
+}
+function go(id: string) {
+  if (!results.value.some((a) => a.id === id)) navigate('all')
+  selected.value = id
+  nextTick(() => document.querySelector('.account.selected')?.scrollIntoView({ block: 'nearest' }))
+}
+async function read(id: string) {
+  const seq = ++request
+  detail.value = undefined
+  loadError.value = ''
+  if (!id) return
+  try {
+    const data = await invoke<Account>('detail', { id })
+    if (seq === request) detail.value = data
+  } catch (e) {
+    if (seq === request) loadError.value = String(e)
+  }
+}
+watch(
+  [results, selected],
+  ([records, id]) => {
+    const desired = records.find((a) => a.id === id)?.id || records[0]?.id || ''
+    if (desired !== id) selected.value = desired
+    else if (desired !== detail.value?.id) read(desired)
+  },
+  { immediate: true },
+)
+function add(parent?: Summary) {
+  draft.value = blank(parent || section.value === 'platform' ? 'platform' : 'email', parent)
+  modal.value = 'edit'
+}
+function apply(f: ReturnType<typeof filters>) {
+  if (f.parent && section.value === 'email') section.value = 'platform'
+  criteria.value = f
+  close()
+}
+async function reload(id = selected.value) {
+  const records = await invoke<Summary[]>('list')
+  items.value = records
+  if (id && records.some((a) => a.id === id)) go(id)
+  if (detail.value?.id === id) await read(id)
+}
+async function commit(account?: Account) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    let id = ''
+    if (account) id = await invoke<string>('save', { account })
+    else {
+      if (!detail.value || modal.value !== 'delete') return
+      await invoke('remove', {
+        id: detail.value.id,
+        revision: detail.value.revision,
+        linked: detail.value.kind === 'email' ? linked.value.length : 0,
+      })
+    }
+    close()
+    try {
+      await reload(id)
+      notify(account ? '已保存' : '账号已删除')
+    } catch (e) {
+      notify('已写入，请重新打开账号库。' + String(e))
+    }
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function lock() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await invoke('lock')
+    ++request
+    emit('locked')
+  } catch (e) {
+    notify(String(e))
+  } finally {
+    busy.value = false
+  }
+}
+async function move() {
+  busy.value = true
+  try {
+    const path = await pick(true)
+    if (!path) return
+    await invoke('save_as', { path })
+    emit('moved', path)
+    close()
+    notify('已切换到新账号库')
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    busy.value = false
+  }
+}
+function shortcut(e: KeyboardEvent) {
+  if (!(e.metaKey || e.ctrlKey) || modal.value || busy.value) return
+  const k = e.key.toLowerCase()
+  if (!['f', 'n', 'l'].includes(k)) return
+  e.preventDefault()
+  if (k === 'f') search.value?.select()
+  if (k === 'n') add()
+  if (k === 'l') lock()
+}
+const updateDay = () => (today.value = day())
+let timer: number
+onMounted(() => {
+  timer = window.setInterval(updateDay, 15000)
+  window.addEventListener('focus', updateDay)
+  window.addEventListener('keydown', shortcut)
+})
+onUnmounted(() => {
+  clearInterval(timer)
+  window.removeEventListener('focus', updateDay)
+  window.removeEventListener('keydown', shortcut)
+})
+function editAccount() {
+  draft.value = detail.value
+  modal.value = 'edit'
+}
+function editStatus(i: number) {
+  index.value = i
+  modal.value = 'status'
+}
+</script>
+
+<template>
+  <main class="app">
+    <aside>
+      <div class="brand"><img src="/mark.svg" alt="" width="39" /><strong>钥簿</strong></div>
+      <nav>
+        <button
+          v-for="s in sections"
+          :key="s.id"
+          :class="{ current: section === s.id }"
+          @click="navigate(s.id)"
+        >
+          <component :is="s.icon" />{{ s.label }}
+          <span class="end count" :class="{ warning: s.id === 'due' && groups.due.length }">{{
+            groups[s.id].length
+          }}</span>
+        </button>
+      </nav>
+      <div class="side-bottom">
+        <button @click="modal = 'generate'"><Dices />密码生成器</button>
+        <button @click="modal = 'settings'"><Settings2 />设置</button>
+        <button class="lock" :disabled="busy" @click="lock"><LockKeyhole />锁定账号库</button>
+      </div>
+    </aside>
+    <section class="directory">
+      <div class="tools stack">
+        <div class="row">
+          <h1>{{ sectionName }}</h1>
+          <button class="primary end" @click="add()"><Plus />添加账号</button>
+        </div>
+        <div class="row">
+          <div class="input-wrap grow">
+            <Search />
+            <input
+              placeholder="搜索名称、账号、状态"
+              aria-label="搜索"
+              v-model="query"
+              ref="search"
+              @keydown.esc="query = ''"
+            />
+            <button v-if="query" class="icon" title="清空" @click="query = ''"><X /></button>
+          </div>
+          <button
+            class="filter"
+            :class="{ chosen: activeCount }"
+            title="筛选账号"
+            @click="modal = 'filters'"
+          >
+            <SlidersHorizontal /><span v-if="activeCount">{{ activeCount }}</span>
+          </button>
+        </div>
+        <div class="row result-info">
+          <small>{{ results.length }} 个账号</small>
+          <button class="link" v-if="activeCount" @click="criteria = filters()">清除筛选</button>
+          <label class="sort end"
+            ><ArrowDownWideNarrow /><select v-model="sort" aria-label="排序">
+              <option value="updated">最近更新</option>
+              <option value="created">最近添加</option>
+              <option value="name">名称排序</option>
+            </select></label
+          >
+        </div>
+      </div>
+      <div class="scroll list" v-if="results.length">
+        <button
+          class="account"
+          v-for="a in results"
+          :key="a.id"
+          :class="{ selected: a.id === selected }"
+          @click="selected = a.id"
+        >
+          <Avatar :icon="a.icon" :name="a.name" :kind="a.kind" />
+          <span class="grow">
+            <span class="row"
+              ><strong class="truncate">{{ a.name }}</strong
+              ><CircleAlert v-if="overdue(a, today)" class="alert" aria-label="状态已到期"
+            /></span>
+            <small class="truncate">{{ a.login }}</small>
+          </span>
+          <ShieldCheck v-if="a.hasTotp" class="totp-mark" aria-label="已设置 TOTP" />
+          <ChevronRight v-if="a.id === selected" />
+        </button>
+      </div>
+      <div class="empty" v-else>
+        <SearchX v-if="activeCount || query" /><Bell v-else-if="section === 'due'" /><BookKey v-else />
+        <p>
+          {{ activeCount || query ? '没有匹配的账号' : section === 'due' ? '暂无到期提醒' : '暂无账号' }}
+        </p>
+        <button v-if="activeCount || query" class="link" @click="reset">重置搜索与筛选</button>
+      </div>
+    </section>
+    <Detail
+      v-if="detail"
+      :key="detail.id + ':' + detail.revision"
+      :account="detail"
+      :linked="linked"
+      :today="today"
+      @edit="editAccount"
+      @remove="modal = 'delete'"
+      @status="editStatus"
+      @go="go"
+      @child="add(items.find((a) => a.id === selected))"
+    />
+    <div v-else class="empty welcome">
+      <template v-if="loadError"
+        ><p class="error">{{ loadError }}</p>
+        <button @click="read(selected)"><RefreshCw />重试</button></template
+      >
+      <template v-else-if="!items.length">
+        <img src="/mark.svg" alt="" width="72" />
+        <h2>添加第一个账号</h2>
+        <p>先录入邮箱，或单独保存一个平台账号。</p>
+        <button class="primary" @click="add()"><Plus />添加账号</button>
+      </template>
+      <template v-else
+        ><BookKey />
+        <p>{{ selected ? '正在读取…' : '选择账号查看详情' }}</p></template
+      >
+    </div>
+  </main>
+
+  <Editor
+    v-if="modal === 'edit' && draft"
+    :account="draft"
+    :emails="groups.email"
+    :busy="busy"
+    :error="error"
+    @close="close"
+    @submit="commit"
+  />
+  <StatusEditor
+    v-if="modal === 'status' && detail"
+    :account="detail"
+    :index="index"
+    :names="names"
+    :busy="busy"
+    :error="error"
+    @close="close"
+    @submit="commit"
+  />
+  <Filters
+    v-if="modal === 'filters'"
+    :model="criteria"
+    :emails="groups.email"
+    :names="names"
+    @close="close"
+    @apply="apply"
+  />
+  <Modal v-if="modal === 'delete' && detail" title="删除账号" small :busy="busy" @close="close">
+    <div class="scroll stack">
+      <p>确定永久删除「{{ detail.name }}」和对应的账号信息吗？此操作无法撤销。</p>
+      <strong>{{ detail.login }}</strong>
+      <p v-if="linked.length && detail.kind === 'email'">
+        将解除与 {{ linked.length }} 个平台账号的关联，平台账号会保留。
+      </p>
+      <p v-if="error" class="error">{{ error }}</p>
+    </div>
+    <footer>
+      <button class="end" :disabled="busy" @click="close">取消</button
+      ><button class="danger" :disabled="busy" @click="commit()">确认删除</button>
+    </footer>
+  </Modal>
+  <Modal v-if="modal === 'generate'" title="密码生成器" small @close="close">
+    <div class="scroll"><Generator standalone /></div>
+  </Modal>
+  <Modal v-if="modal === 'settings'" title="设置" :busy="busy" @close="close">
+    <div class="scroll stack">
+      <h3>外观</h3>
+      <div class="segmented">
+        <button
+          v-for="[id, label, icon] in themes"
+          :key="id"
+          :class="{ active: theme === id }"
+          @click="theme = id"
+        >
+          <component :is="icon" />{{ label }}
+        </button>
+      </div>
+      <h3 class="row"><Database />本地账号库</h3>
+      <button class="path-text" title="复制路径" @click="copy(path, '路径')">{{ path }}</button>
+      <small v-if="message">{{ message }}</small>
+      <p class="muted">
+        另存后将使用新位置，原文件保留。要打开其他账号库，请先锁定，再点击解锁页的文件名。
+      </p>
+      <p class="error" v-if="error">{{ error }}</p>
+      <div class="row">
+        <button :disabled="busy" @click="move"><FolderInput />另存并切换</button
+        ><button class="end" :disabled="busy" @click="lock"><LockKeyhole />立即锁定</button>
+      </div>
+    </div>
+  </Modal>
+</template>
