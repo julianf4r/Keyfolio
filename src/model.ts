@@ -18,6 +18,10 @@ export interface Summary extends Base {
   hasPhone: boolean
   hasRecovery: boolean
 }
+export interface Listing {
+  items: Summary[]
+  damaged: number
+}
 export interface Account extends Base {
   password: string
   totp: string

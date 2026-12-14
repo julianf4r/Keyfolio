@@ -466,6 +466,17 @@ aside button.current:hover:not(:disabled) {
   padding: 28px 20px 0;
   gap: 18px;
 }
+.recovery-notice {
+  padding: 10px 12px;
+  background: var(--warm);
+  border-radius: 10px;
+  color: var(--warn);
+  font-size: 13px;
+}
+.recovery-notice button.link {
+  padding: 4px 0 0;
+  color: inherit;
+}
 .tools .input-wrap {
   background: var(--background);
   border-color: var(--edge);

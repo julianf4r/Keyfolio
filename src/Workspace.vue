@@ -27,7 +27,17 @@ import {
   Database,
   RefreshCw,
 } from '@lucide/vue'
-import { day, blank, filters, matches, overdue, type Section, type Summary, type Account } from './model'
+import {
+  day,
+  blank,
+  filters,
+  matches,
+  overdue,
+  type Section,
+  type Listing,
+  type Summary,
+  type Account,
+} from './model'
 import { pick, theme, notify, copy, message } from './ui'
 import Modal from './Modal.vue'
 import Editor from './Editor.vue'
@@ -37,9 +47,11 @@ import Detail from './Detail.vue'
 import Avatar from './Avatar.vue'
 import Generator from './Generator.vue'
 
-const props = defineProps<{ initial: Summary[]; path: string }>()
+const props = defineProps<{ initial: Listing; path: string }>()
 const emit = defineEmits<{ locked: []; moved: [path: string] }>()
-const items = ref(props.initial)
+const listing = ref(props.initial)
+const items = computed(() => listing.value.items)
+const readOnly = computed(() => listing.value.damaged > 0)
 const today = ref(day())
 const sections = [
   { id: 'all', label: '全部账号', icon: Layers },
@@ -89,7 +101,9 @@ const linked = computed(() =>
     detail.value?.kind === 'email' ? a.parent === detail.value.id : a.id === detail.value?.parent,
   ),
 )
-const modal = ref<'' | 'edit' | 'delete' | 'status' | 'filters' | 'settings' | 'generate'>('')
+const modal = ref<'' | 'edit' | 'delete' | 'status' | 'filters' | 'settings' | 'generate' | 'recover'>(
+  '',
+)
 const draft = ref<Account>()
 const index = ref(-1)
 const deleteLinkedCount = ref(0)
@@ -138,6 +152,7 @@ watch(
   { immediate: true },
 )
 function add(parent?: Summary) {
+  if (readOnly.value) return
   draft.value = blank(parent || section.value === 'platform' ? 'platform' : 'email', parent)
   modal.value = 'edit'
 }
@@ -147,13 +162,13 @@ function apply(f: ReturnType<typeof filters>) {
   close()
 }
 async function reload(id = selected.value) {
-  const records = await invoke<Summary[]>('list')
-  items.value = records
-  if (id && records.some((a) => a.id === id)) go(id)
+  listing.value = await invoke<Listing>('list')
+  if (readOnly.value && draft.value) close()
+  if (id && items.value.some((a) => a.id === id)) go(id)
   if (detail.value?.id === id) await read(id)
 }
 async function commit(account?: Account) {
-  if (busy.value) return
+  if (busy.value || readOnly.value) return
   busy.value = true
   error.value = ''
   try {
@@ -194,11 +209,19 @@ async function lock() {
   }
 }
 async function move() {
+  const recovering = modal.value === 'recover'
+  if (busy.value || recovering !== readOnly.value) return
   busy.value = true
+  error.value = ''
   try {
     const path = await pick(true)
     if (!path) return
-    await invoke('save_as', { path })
+    if (recovering) {
+      listing.value = await invoke<Listing>('recover_as', { path })
+      await read(selected.value)
+    } else {
+      await invoke('save_as', { path })
+    }
     emit('moved', path)
     close()
     notify('已切换到新账号库')
@@ -231,7 +254,7 @@ onUnmounted(() => {
 })
 function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1) {
   const account = detail.value
-  if (!account) return
+  if (!account || readOnly.value) return
   // Date-based filters can replace the selected detail while the dialog is open.
   draft.value = account
   index.value = statusIndex
@@ -267,7 +290,13 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
       <div class="tools stack">
         <div class="row">
           <h1>{{ sectionName }}</h1>
-          <button class="primary end" @click="add()"><Plus />添加账号</button>
+          <button v-if="!readOnly" class="primary end" @click="add()"><Plus />添加账号</button>
+        </div>
+        <div v-if="readOnly" class="recovery-notice" role="alert">
+          <div class="row"><CircleAlert />只读 · {{ listing.damaged }} 条记录无法读取</div>
+          <button v-if="items.length" class="link" @click="modal = 'recover'">
+            恢复到新库<ChevronRight />
+          </button>
         </div>
         <div class="row">
           <div class="input-wrap grow">
@@ -342,6 +371,7 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
       :account="detail"
       :linked="linked"
       :today="today"
+      :read-only="readOnly"
       @edit="openAccountModal('edit')"
       @remove="openAccountModal('delete')"
       @status="openAccountModal('status', $event)"
@@ -353,6 +383,11 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
         ><p class="error">{{ loadError }}</p>
         <button @click="read(selected)"><RefreshCw />重试</button></template
       >
+      <template v-else-if="readOnly && !items.length">
+        <CircleAlert />
+        <h2>没有可恢复的账号</h2>
+        <p>原文件已保留。请锁定后打开其他账号库或备份。</p>
+      </template>
       <template v-else-if="!items.length">
         <img src="/mark.svg" alt="" width="72" />
         <h2>添加第一个账号</h2>
@@ -408,6 +443,20 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
   <Modal v-if="modal === 'generate'" title="密码生成器" small @close="close">
     <div class="scroll"><Generator standalone /></div>
   </Modal>
+  <Modal v-if="modal === 'recover'" title="恢复到新库" small :busy="busy" @close="close">
+    <div class="scroll stack">
+      <p>将 {{ items.length }} 个可读账号保存到新库并切换，继续使用原主密码。原文件保持不变。</p>
+      <p class="muted">
+        {{ listing.damaged }}
+        条无法读取的记录不会写入新库。如果关联邮箱无法读取，平台账号会保留并解除关联。
+      </p>
+      <p class="error" v-if="error" role="alert">{{ error }}</p>
+    </div>
+    <footer>
+      <button class="end" :disabled="busy" @click="close">取消</button>
+      <button class="primary" :disabled="busy" @click="move"><FolderInput />选择新位置</button>
+    </footer>
+  </Modal>
   <Modal v-if="modal === 'settings'" title="设置" :busy="busy" @close="close">
     <div class="scroll stack">
       <h3>外观</h3>
@@ -424,12 +473,16 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
       <h3 class="row"><Database />本地账号库</h3>
       <button class="path-text" title="复制路径" @click="copy(path, '路径')">{{ path }}</button>
       <small v-if="message">{{ message }}</small>
-      <p class="muted">
+      <p v-if="readOnly" class="muted">当前账号库为只读，{{ listing.damaged }} 条记录无法读取。</p>
+      <p v-else class="muted">
         另存后将使用新位置，原文件保留。要打开其他账号库，请先锁定，再点击解锁页的文件名。
       </p>
       <p class="error" v-if="error">{{ error }}</p>
       <div class="row">
-        <button :disabled="busy" @click="move"><FolderInput />另存并切换</button
+        <button v-if="readOnly && items.length" :disabled="busy" @click="modal = 'recover'">
+          <FolderInput />恢复到新库
+        </button>
+        <button v-if="!readOnly" :disabled="busy" @click="move"><FolderInput />另存并切换</button
         ><button class="end" :disabled="busy" @click="lock"><LockKeyhole />立即锁定</button>
       </div>
     </div>

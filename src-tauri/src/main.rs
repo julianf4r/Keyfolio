@@ -6,11 +6,11 @@ mod crypto;
 mod tests;
 mod vault;
 
-use account::{Account, Summary};
+use account::Account;
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
-use vault::Vault;
+use vault::{Listing, Vault};
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -60,13 +60,13 @@ async fn enter(
     path: PathBuf,
     password: String,
     create: bool,
-) -> Result<Vec<Summary>> {
+) -> Result<Listing> {
     let password = Zeroizing::new(password);
     let mut guard = state.0.lock().map_err(|_| "账号库不可用")?;
     if guard.is_some() {
         return Err("请先锁定当前账号库");
     }
-    let vault = if create {
+    let mut vault = if create {
         Vault::create(&path, &password)?
     } else {
         Vault::unlock(&path, &password)?
@@ -88,7 +88,12 @@ async fn save_as(state: State<'_, Session>, path: PathBuf) -> Result<()> {
 }
 
 #[tauri::command]
-async fn list(state: State<'_, Session>) -> Result<Vec<Summary>> {
+async fn recover_as(state: State<'_, Session>, path: PathBuf) -> Result<Listing> {
+    state.with(|v| v.recover_as(&path))
+}
+
+#[tauri::command]
+async fn list(state: State<'_, Session>) -> Result<Listing> {
     state.with(|v| v.list())
 }
 
@@ -134,6 +139,7 @@ fn main() {
             enter,
             lock,
             save_as,
+            recover_as,
             list,
             detail,
             save,

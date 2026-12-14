@@ -41,7 +41,13 @@ try {
             return ['/test/Keyfolio.sqlite3', false]
           case 'enter':
           case 'list':
-            return summary()
+            return { items: summary(), damaged: window.damaged ?? 0 }
+          case 'pick_file':
+            return '/test/recovered.sqlite3'
+          case 'recover_as':
+            if (window.failRecovery) throw '无法创建文件'
+            window.damaged = 0
+            return { items: summary(), damaged: 0 }
           case 'save': {
             const now = new Date().toISOString()
             const updated = {
@@ -378,6 +384,60 @@ try {
   await el('.account').filter({ hasText: 'B@example.com' }).click()
   await el('.status summary').click()
   await page.getByText('跨天后保留草稿', { exact: true }).waitFor()
+  // Reopen the same fixture with unreadable rows alongside the two readable accounts.
+  const unlockDamaged = async (count) => {
+    await page.evaluate((n) => {
+      window.damaged = n
+    }, count)
+    await page.getByPlaceholder('主密码', { exact: true }).fill('demo-pass')
+    await click('解锁')
+    await el('.recovery-notice').waitFor()
+    assert.match(await el('.recovery-notice').innerText(), new RegExp(count + ' 条记录无法读取'))
+    assert.equal(await page.getByText('添加账号', { exact: true }).count(), 0)
+    await page.keyboard.press('Control+n')
+    assert.equal(await el('dialog').count(), 0)
+  }
+  await click('锁定账号库')
+  await unlockDamaged(1)
+  await el('.account').filter({ hasText: 'B@example.com' }).click()
+  await el('.status summary').click()
+  for (const label of ['编辑', '添加状态', '编辑状态', '添加平台']) {
+    assert.equal(await page.getByText(label, { exact: true }).count(), 0)
+  }
+  assert.equal(await page.getByTitle('删除账号').count(), 0)
+  await page.getByTitle('复制邮箱地址').click()
+  assert.equal(await page.evaluate(() => window.copied), 'B@example.com')
+  await click('设置')
+  assert.equal(await page.getByText('另存并切换').count(), 0)
+  await el('dialog').getByText('恢复到新库').click()
+  assert.match(await el('dialog').innerText(), /2 个可读账号/)
+  await page.evaluate(() => {
+    window.failRecovery = true
+  })
+  await click('选择新位置')
+  await el('dialog .error').waitFor()
+  assert.equal(await page.evaluate(() => localStorage.getItem('lastPath')), '/test/Keyfolio.sqlite3')
+  await click('取消')
+  await page.evaluate(() => {
+    window.failRecovery = false
+  })
+  await el('.recovery-notice button').click()
+  await click('选择新位置')
+  await el('dialog').waitFor({ state: 'detached' })
+  assert.equal(await el('.recovery-notice').count(), 0)
+  assert.equal(await page.evaluate(() => localStorage.getItem('lastPath')), '/test/recovered.sqlite3')
+  await click('编辑')
+  await click('取消')
+
+  // No readable rows must never be presented as a newly created empty vault.
+  await click('锁定账号库')
+  await page.reload()
+  await unlockDamaged(2)
+  await page.getByText('没有可恢复的账号').waitFor()
+  assert.equal(await page.getByText('添加第一个账号').count(), 0)
+  assert.equal(await page.getByText('恢复到新库').count(), 0)
+  await click('锁定账号库')
+  await el('.gate').waitFor()
   assert.deepEqual(errors, [])
   console.log('Desktop interaction checks passed')
 } finally {

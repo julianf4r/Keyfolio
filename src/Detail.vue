@@ -16,7 +16,7 @@ import { copy } from './ui'
 import Avatar from './Avatar.vue'
 import Field from './Field.vue'
 import Otp from './Otp.vue'
-const props = defineProps<{ account: Account; linked: Summary[]; today: string }>()
+const props = defineProps<{ account: Account; linked: Summary[]; today: string; readOnly: boolean }>()
 defineEmits<{ edit: []; remove: []; status: [index: number]; go: [id: string]; child: [] }>()
 const email = computed(() => props.account.kind === 'email')
 const more = computed(
@@ -39,8 +39,10 @@ const more = computed(
         </div>
         <small>{{ email ? '邮箱账号' : '平台账号' }}</small>
       </div>
-      <button class="subtle" @click="$emit('edit')"><Pencil />编辑</button>
-      <button class="icon danger-text" title="删除账号" @click="$emit('remove')"><Trash2 /></button>
+      <button v-if="!readOnly" class="subtle" @click="$emit('edit')"><Pencil />编辑</button>
+      <button v-if="!readOnly" class="icon danger-text" title="删除账号" @click="$emit('remove')">
+        <Trash2 />
+      </button>
     </header>
     <section class="card">
       <Field :label="email ? '邮箱地址' : '账号名'" :value="account.login" />
@@ -60,7 +62,7 @@ const more = computed(
         <Tags />
         <h3>当前状态</h3>
         <small>{{ account.statuses.length }}</small>
-        <button class="link end" @click="$emit('status', -1)"><Plus />添加状态</button>
+        <button v-if="!readOnly" class="link end" @click="$emit('status', -1)"><Plus />添加状态</button>
       </div>
       <div v-if="account.statuses.length" class="card">
         <details v-for="(s, i) in account.statuses" :key="i" class="status">
@@ -72,7 +74,9 @@ const more = computed(
           </summary>
           <div class="row status-actions">
             <button class="link" @click="copy(s.name, '状态')"><Copy />复制状态</button>
-            <button class="subtle end" @click="$emit('status', i)"><Pencil />编辑状态</button>
+            <button v-if="!readOnly" class="subtle end" @click="$emit('status', i)">
+              <Pencil />编辑状态
+            </button>
           </div>
           <Field label="状态备注" :value="s.note" />
           <div class="dates">
@@ -92,7 +96,9 @@ const more = computed(
         <Link2 />
         <h3>{{ email ? '关联平台' : '关联邮箱' }}</h3>
         <small v-if="email">{{ linked.length }}</small>
-        <button v-if="email" class="link end" @click="$emit('child')"><Plus />添加平台</button>
+        <button v-if="email && !readOnly" class="link end" @click="$emit('child')">
+          <Plus />添加平台
+        </button>
       </div>
       <div v-if="linked.length" class="card">
         <button v-for="item in linked" :key="item.id" class="relation" @click="$emit('go', item.id)">

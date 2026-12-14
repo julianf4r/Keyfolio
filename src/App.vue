@@ -14,9 +14,9 @@ import {
 } from '@lucide/vue'
 import Workspace from './Workspace.vue'
 import { pick, message, theme } from './ui'
-import type { Summary } from './model'
+import type { Listing } from './model'
 
-const data = ref<Summary[] | null>(null)
+const data = ref<Listing | null>(null)
 const path = ref(localStorage.getItem('lastPath') || '')
 const create = ref(false)
 const password = ref('')
@@ -67,7 +67,7 @@ async function enter() {
   error.value = ''
   busy.value = true
   try {
-    data.value = await invoke<Summary[]>('enter', {
+    data.value = await invoke<Listing>('enter', {
       path: path.value,
       password: password.value,
       create: create.value,
