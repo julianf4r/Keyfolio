@@ -1,0 +1,37 @@
+import gmail from './assets/services/gmail.jpg'
+import outlook from './assets/services/outlook.jpg'
+import icloud from './assets/services/icloud.png'
+import protonMail from './assets/services/proton-mail.jpg'
+import facebook from './assets/services/facebook.jpg'
+import instagram from './assets/services/instagram.jpg'
+import x from './assets/services/x.jpg'
+import github from './assets/services/github.jpg'
+import telegram from './assets/services/telegram.jpg'
+import linkedin from './assets/services/linkedin.jpg'
+import google from './assets/services/google.jpg'
+import microsoft from './assets/services/microsoft.svg'
+import apple from './assets/services/apple.png'
+import discord from './assets/services/discord.jpg'
+
+const emailIcons = { Gmail: gmail, Outlook: outlook, iCloud: icloud, 'Proton Mail': protonMail }
+const platformIcons = {
+  Facebook: facebook,
+  Instagram: instagram,
+  X: x,
+  GitHub: github,
+  Telegram: telegram,
+  LinkedIn: linkedin,
+  Google: google,
+  Microsoft: microsoft,
+  Apple: apple,
+  Discord: discord,
+}
+export const emailServices = Object.keys(emailIcons)
+export const platformServices = Object.keys(platformIcons)
+export const iconUrls = new Map(Object.entries({ ...emailIcons, ...platformIcons }))
+const services = [...emailServices, ...platformServices]
+export function serviceIcon(name: string) {
+  const text = name.toLowerCase()
+  if (text === 'twitter' || text === 'twitter (x)') return 'X'
+  return services.find((s) => text === s.toLowerCase() || text.startsWith(s.toLowerCase() + ' ')) || ''
+}

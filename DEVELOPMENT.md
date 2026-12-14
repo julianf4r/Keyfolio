@@ -44,3 +44,11 @@
 系统文件选择器、实际系统剪贴板读回、Windows 与 Linux 未实机验证。未做第三方安全审计。首版没有批量导入导出、状态历史、后台系统提醒或自动锁定。
 
 加密设计参考 [OWASP 密码存储建议](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)及[加密存储建议](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)。验证码样例来自 [RFC 6238 附录 B](https://www.rfc-editor.org/rfc/rfc6238#appendix-B)。
+
+## 2026-12-14 预设图标来源
+
+预设图标随应用离线打包，保存在 `src/assets/services/`。以下图标来自各发布者在 App Store 提供的应用图标（artworkUrl512）。
+
+[Gmail](https://apps.apple.com/us/app/gmail-email-by-google/id422689480)、[Outlook](https://apps.apple.com/us/app/microsoft-outlook/id951937596)、[Proton Mail](https://apps.apple.com/us/app/encrypted-email-proton-mail/id979659905)、[Facebook](https://apps.apple.com/us/app/facebook/id284882215)、[Instagram](https://apps.apple.com/us/app/instagram/id389801252)、[X](https://apps.apple.com/us/app/x/id333903271)、[GitHub](https://apps.apple.com/us/app/github/id1477376905)、[Telegram](https://apps.apple.com/us/app/telegram-messenger/id686449807)、[LinkedIn](https://apps.apple.com/us/app/linkedin-community-network/id288429040)、[Google](https://apps.apple.com/us/app/google/id284815942)、[Discord](https://apps.apple.com/us/app/discord-talk-play-hang-out/id985746746)。
+
+[Apple](https://www.apple.com/apple-touch-icon.png) 和 [iCloud](https://www.icloud.com/system/icloud.com/2642Build35/favicons/default-favicon-light-180x180.png) 使用官方网站的触屏图标。[Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-branding-in-apps) 使用官方提供的独立四色标志。

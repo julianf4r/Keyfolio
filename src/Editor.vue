@@ -6,7 +6,7 @@ import Modal from './Modal.vue'
 import Generator from './Generator.vue'
 import Avatar from './Avatar.vue'
 import { clone, type Account, type Summary } from './model'
-import { emailServices, platformServices, serviceIcon } from './ui'
+import { emailServices, platformServices, serviceIcon } from './services'
 const props = defineProps<{ account: Account; emails: Summary[]; busy: boolean; error: string }>()
 defineEmits<{ close: []; submit: [value: Account] }>()
 const parents = computed(

@@ -82,6 +82,19 @@ try {
     if (process.env.SCREENSHOTS)
       await page.screenshot({ path: resolve(tmpdir(), 'keyfolio-' + name + '.png') })
   }
+  const checkPresets = async (count, name) => {
+    const icons = el('.icon-choice img')
+    assert.equal(await icons.count(), count)
+    const urls = await icons.evaluateAll(async (images) => {
+      await Promise.all(images.map((image) => image.decode()))
+      return images.map((image) => image.src)
+    })
+    assert.equal(new Set(urls).size, count)
+    assert.ok(
+      urls.every((url) => url.startsWith('https://keyfolio.test/') || url.startsWith('data:image/')),
+    )
+    await shot(name)
+  }
   const enter = async () => {
     await page.getByPlaceholder('主密码', { exact: true }).fill('demo-pass')
     await page.getByPlaceholder('确认主密码').fill('demo-pass')
@@ -106,6 +119,7 @@ try {
   assert.equal(await combo('排序').innerText(), '最近添加')
   await click('添加账号')
   await el('.pick-icon').click()
+  await checkPresets(4, 'email-presets')
   await page.getByTitle('Gmail', { exact: true }).click()
   await page.getByPlaceholder('name@example.com').fill('alicia@example.com')
   await click('生成密码')
@@ -178,6 +192,12 @@ try {
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   )
   await shot('dark')
+  await click('添加平台')
+  await el('.pick-icon').click()
+  await checkPresets(10, 'platform-presets')
+  await page.getByTitle('Microsoft', { exact: true }).click()
+  assert.equal(await el('.pick-icon img.microsoft-logo').count(), 1)
+  await click('取消')
   await click('密码生成器')
   await click('排除易混淆字符')
   assert.equal(await page.getByRole('checkbox', { name: '排除易混淆字符' }).isChecked(), false)
@@ -201,9 +221,9 @@ try {
   await shot('edit')
   await el('.pick-icon').click()
   await el('input[type=file]').setInputFiles('src-tauri/icons/128x128.png')
-  await el('.pick-icon img').waitFor()
+  await el('.pick-icon img[src^="data:image/png"]').waitFor()
   await click('保存账号')
-  await el('.detail header img').waitFor()
+  await el('.detail header img[src^="data:image/png"]').waitFor()
   await page.getByTitle('复制名称').click()
   assert.equal(await page.evaluate(() => window.copied), 'Gmail')
   await el('.status summary').click()

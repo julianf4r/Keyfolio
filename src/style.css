@@ -533,27 +533,25 @@ aside button.current:hover:not(:disabled) {
   height: 38px;
   border-radius: 11px;
   overflow: hidden;
-  background: #69949a;
-  box-shadow: inset 0 0 0 1px #17324a12;
   flex-shrink: 0;
   color: white;
-  font:
-    700 22px/1 Arial,
-    sans-serif;
+}
+.avatar.fallback {
+  background: #69949a;
 }
 .avatar svg {
   width: 63%;
   height: 63%;
-}
-.avatar strong {
-  color: inherit;
-  font-weight: 700;
 }
 .avatar img {
   width: 100%;
   height: 100%;
   object-fit: contain;
   background: var(--surface);
+}
+.avatar img.microsoft-logo {
+  padding: 14%;
+  background: #fff;
 }
 .empty {
   display: flex;
@@ -595,7 +593,6 @@ aside button.current:hover:not(:disabled) {
   width: 52px;
   height: 52px;
   border-radius: 15px;
-  font-size: 28px;
 }
 .detail header h2 {
   font-size: 20px;
@@ -739,7 +736,6 @@ code,
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  font-size: 18px;
 }
 .relation span.truncate {
   max-width: 40%;

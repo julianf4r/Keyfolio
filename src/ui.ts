@@ -24,22 +24,3 @@ export async function copy(text: string, label = '') {
   }
 }
 export const pick = (create: boolean) => invoke<string | null>('pick_file', { create })
-export const emailServices = ['Gmail', 'Outlook', 'iCloud', 'Proton Mail']
-export const platformServices = [
-  'Facebook',
-  'Instagram',
-  'X',
-  'GitHub',
-  'Telegram',
-  'LinkedIn',
-  'Google',
-  'Microsoft',
-  'Apple',
-  'Discord',
-]
-const services = [...emailServices, ...platformServices]
-export function serviceIcon(name: string) {
-  const text = name.toLowerCase()
-  if (text === 'twitter' || text === 'twitter (x)') return 'X'
-  return services.find((s) => text === s.toLowerCase() || text.startsWith(s.toLowerCase() + ' ')) || ''
-}
