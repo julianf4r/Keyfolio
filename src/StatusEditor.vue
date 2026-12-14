@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import Choice from './Choice.vue'
 import DatePicker from './DatePicker.vue'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Trash2 } from '@lucide/vue'
 import { clone, day, type Account } from './model'
 import Modal from './Modal.vue'
+import { readField } from './ui'
 const props = defineProps<{
   account: Account
   index: number
@@ -13,25 +14,45 @@ const props = defineProps<{
   error: string
 }>()
 const emit = defineEmits<{ close: []; submit: [value: Account] }>()
-const original = props.account.statuses[props.index] ?? {
-  name: '',
-  note: '',
-  changed: day(),
-  expires: '',
-}
+const original = clone(
+  props.account.statuses[props.index] ?? {
+    name: '',
+    note: '',
+    changed: day(),
+    expires: '',
+  },
+)
 const entry = ref(clone(original))
+const loading = ref(props.index >= 0)
+const loadError = ref('')
+async function loadNote() {
+  loading.value = true
+  loadError.value = ''
+  try {
+    original.note = entry.value.note = await readField(props.account, { statusNote: props.index })
+  } catch (e) {
+    loadError.value = String(e)
+  } finally {
+    loading.value = false
+  }
+}
+onMounted(() => {
+  if (props.index >= 0) loadNote()
+})
 const dirty = computed(() =>
   (['name', 'note', 'changed', 'expires'] as const).some((key) => entry.value[key] !== original[key]),
 )
 const names = computed(() => props.names.map((name) => [name, name] as const))
 const removing = ref(false)
 function save() {
-  if (props.busy) return
-  const copy = clone(props.account)
-  if (removing.value) copy.statuses.splice(props.index, 1)
-  else if (props.index < 0) copy.statuses.push(entry.value)
-  else copy.statuses[props.index] = entry.value
-  emit('submit', copy)
+  if (props.busy || loading.value || loadError.value) return
+  emit('submit', {
+    ...props.account,
+    statusChange: {
+      index: props.index < 0 ? null : props.index,
+      value: removing.value ? null : entry.value,
+    },
+  })
 }
 </script>
 <template>
@@ -44,7 +65,11 @@ function save() {
     @close="$emit('close')"
   >
     <form class="modal-form" @submit.prevent="save">
-      <fieldset class="scroll stack" :disabled="busy">
+      <div v-if="loadError" class="scroll stack">
+        <p class="error">{{ loadError }}</p>
+        <button type="button" @click="loadNote">重试</button>
+      </div>
+      <fieldset v-else class="scroll stack" :disabled="busy || loading">
         <p v-if="removing">确定移除「{{ account.statuses[index].name }}」及其备注？</p>
         <template v-else>
           <label
@@ -71,7 +96,7 @@ function save() {
         <button
           class="danger-text"
           type="button"
-          v-if="index >= 0 && !removing"
+          v-if="index >= 0 && !removing && !loadError && !loading"
           :disabled="busy"
           @click="removing = true"
         >
@@ -85,7 +110,7 @@ function save() {
         >
           取消
         </button>
-        <button :class="removing ? 'danger' : 'primary'" :disabled="busy">
+        <button :class="removing ? 'danger' : 'primary'" :disabled="busy || loading || !!loadError">
           {{ removing ? '确认移除' : '保存状态' }}
         </button>
       </footer>

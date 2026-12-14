@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import Choice from './Choice.vue'
 import { computed, ref } from 'vue'
-import { Eye, EyeOff, Dices, Upload, ChevronDown, Link2 } from '@lucide/vue'
+import { Dices, Upload, ChevronDown, Link2 } from '@lucide/vue'
 import Modal from './Modal.vue'
 import Generator from './Generator.vue'
+import PrivateInput from './PrivateInput.vue'
 import Avatar from './Avatar.vue'
 import { clone, type Account, type Summary } from './model'
 import { emailServices, platformServices, serviceIcon } from './services'
@@ -31,8 +32,16 @@ const editable = [
   'notes',
 ] as const
 const dirty = computed(() => editable.some((key) => form.value[key] !== props.account[key]))
-const visible = ref(false)
-const revealKey = ref(false)
+const securityOpen = ref(false)
+const auxiliaryOpen = ref(false)
+let loginEdited = !!props.account.id
+function associate(parent: string) {
+  form.value.parent = parent
+  if (!loginEdited) form.value.login = props.emails.find((a) => a.id === parent)?.login ?? ''
+}
+function present(value: string | undefined, saved: boolean) {
+  return value === undefined ? saved : !!value
+}
 const generator = ref(false)
 const icons = ref(false)
 const imageError = ref('')
@@ -75,7 +84,7 @@ async function upload(e: Event) {
 }
 function selectEmail() {
   form.value.kind = 'email'
-  form.value.parent = ''
+  associate('')
 }
 function applyPassword(password: string) {
   form.value.password = password
@@ -150,7 +159,12 @@ function applyPassword(password: string) {
           </div>
           <label v-if="form.kind === 'platform'">
             <span class="row"><Link2 />关联邮箱</span>
-            <Choice label="关联邮箱" v-model="form.parent" :options="parents" />
+            <Choice
+              label="关联邮箱"
+              :model-value="form.parent"
+              @update:model-value="associate"
+              :options="parents"
+            />
           </label>
           <label
             >{{ form.kind === 'email' ? '邮箱地址' : '账号名' }}
@@ -159,6 +173,7 @@ function applyPassword(password: string) {
               :type="form.kind === 'email' ? 'email' : 'text'"
               spellcheck="false"
               v-model="form.login"
+              @input="loginEdited = true"
               :placeholder="form.kind === 'email' ? 'name@example.com' : '用户名或邮箱地址'"
             />
           </label>
@@ -169,74 +184,84 @@ function applyPassword(password: string) {
                 <Dices />生成密码
               </button>
             </div>
-            <div class="input-wrap">
-              <input
-                id="password"
-                :type="visible ? 'text' : 'password'"
-                v-model="form.password"
-                autocomplete="new-password"
-                spellcheck="false"
-              />
-              <button class="icon" type="button" title="显示或隐藏密码" @click="visible = !visible">
-                <EyeOff v-if="visible" /><Eye v-else />
-              </button>
-            </div>
+            <PrivateInput
+              field="password"
+              label="密码"
+              :account="account"
+              :saved="account.hasPassword"
+              v-model="form.password"
+            />
           </div>
           <Generator v-if="generator" @use="applyPassword" />
-          <details>
+          <details @toggle="securityOpen = ($event.target as HTMLDetailsElement).open">
             <summary>
-              <ChevronDown />双重验证与备用码<span v-if="form.totp || form.codes" class="badge"
+              <ChevronDown />双重验证与备用码<span
+                v-if="present(form.totp, account.hasTotp) || present(form.codes, account.hasCodes)"
+                class="badge"
                 >已填写</span
               >
             </summary>
-            <div class="stack inset">
-              <label>TOTP 密钥</label>
-              <div class="input-wrap">
-                <input
-                  aria-label="TOTP 密钥"
-                  :type="revealKey ? 'text' : 'password'"
-                  v-model="form.totp"
-                  placeholder="Base32 或 otpauth://totp/…"
-                  spellcheck="false"
-                />
-                <button
-                  type="button"
-                  class="icon"
-                  title="显示或隐藏密钥"
-                  @click="revealKey = !revealKey"
-                >
-                  <EyeOff v-if="revealKey" /><Eye v-else />
-                </button>
-              </div>
-              <label
-                >备用码<textarea
-                  v-model="form.codes"
-                  spellcheck="false"
-                  rows="3"
-                  placeholder="每行一个"
-                ></textarea>
-              </label>
+            <div v-if="securityOpen" class="stack inset">
+              <label for="totp">TOTP 密钥</label>
+              <PrivateInput
+                field="totp"
+                label="TOTP 密钥"
+                :account="account"
+                :saved="account.hasTotp"
+                v-model="form.totp"
+              />
+              <label for="codes">备用码</label>
+              <PrivateInput
+                field="codes"
+                label="备用码"
+                :account="account"
+                :saved="account.hasCodes"
+                v-model="form.codes"
+              />
             </div>
           </details>
-          <details>
+          <details @toggle="auxiliaryOpen = ($event.target as HTMLDetailsElement).open">
             <summary>
               <ChevronDown />辅助信息与备注<span
-                v-if="form.phone || form.recovery || form.notes"
+                v-if="
+                  present(form.phone, account.hasPhone) ||
+                  present(form.recovery, account.hasRecovery) ||
+                  present(form.notes, account.hasNotes)
+                "
                 class="badge"
                 >已填写</span
               >
             </summary>
             <div class="stack inset">
               <div class="two">
-                <label>辅助电话<input type="tel" v-model.trim="form.phone" /></label>
                 <label
-                  >辅助邮箱<input
-                    type="email"
-                    v-model.trim="form.recovery"
-                    @invalid="($event.target as HTMLElement).closest('details')!.open = true"
+                  >辅助电话<PrivateInput
+                    v-if="auxiliaryOpen"
+                    field="phone"
+                    label="辅助电话"
+                    :account="account"
+                    :saved="account.hasPhone"
+                    v-model="form.phone"
+                /></label>
+                <label
+                  >辅助邮箱<PrivateInput
+                    v-if="auxiliaryOpen || form.recovery !== undefined"
+                    field="recovery"
+                    label="辅助邮箱"
+                    :account="account"
+                    :saved="account.hasRecovery"
+                    v-model="form.recovery"
                 /></label>
               </div>
-              <label>备注<textarea rows="3" v-model="form.notes"></textarea></label>
+              <label
+                >备注<PrivateInput
+                  v-if="auxiliaryOpen"
+                  field="notes"
+                  label="备注"
+                  :account="account"
+                  :saved="account.hasNotes"
+                  v-model="form.notes"
+              /></label>
             </div>
           </details>
         </fieldset>

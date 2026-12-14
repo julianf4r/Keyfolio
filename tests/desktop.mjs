@@ -25,9 +25,11 @@ try {
   })
   await page.addInitScript(() => {
     let items = []
+    window.fieldCalls = []
     const summary = () =>
-      items.map(({ password, totp, codes, notes, phone, recovery, ...a }) => ({
+      items.map(({ password, totp, codes, notes, phone, recovery, statuses, ...a }) => ({
         ...a,
+        statuses: statuses.map((s) => ({ ...s, note: '' })),
         hasTotp: !!totp,
         hasCodes: !!codes,
         hasPhone: !!phone,
@@ -40,6 +42,8 @@ try {
           case 'default_file':
             return ['/test/Keyfolio.sqlite3', false]
           case 'enter':
+            if (window.rejectPassword) throw '主密码不正确'
+            return { items: summary(), damaged: window.damaged ?? 0 }
           case 'list':
             return { items: summary(), damaged: window.damaged ?? 0 }
           case 'pick_file':
@@ -50,8 +54,20 @@ try {
             return { items: summary(), damaged: 0 }
           case 'save': {
             const now = new Date().toISOString()
+            const old = items.find((i) => i.id === a.id)
+            const { statusChange, ...fields } = a
+            const statuses = structuredClone(old?.statuses ?? [])
+            if (statusChange) {
+              const { index, value } = statusChange
+              if (index === null) statuses.push(value)
+              else if (value === null) statuses.splice(index, 1)
+              else statuses[index] = value
+            }
+            window.sentFields = Object.keys(a)
             const updated = {
-              ...a,
+              ...old,
+              ...fields,
+              statuses,
               id: a.id || crypto.randomUUID(),
               created: a.created || now,
               updated: now,
@@ -67,8 +83,33 @@ try {
               .filter((i) => i.id !== args.id)
               .map((i) => (i.parent === args.id ? { ...i, parent: '' } : i))
             return
-          case 'detail':
-            return structuredClone(items.find((i) => i.id === args.id))
+          case 'detail': {
+            const item = items.find((i) => i.id === args.id)
+            return {
+              ...summary().find((i) => i.id === args.id),
+              hasPassword: !!item.password,
+              hasNotes: !!item.notes,
+            }
+          }
+          case 'read_field':
+          case 'copy_field': {
+            const { id, revision, field } = args
+            const item = items.find((i) => i.id === id)
+            if (!item || item.revision !== revision) throw '账号已更改'
+            window.fieldCalls.push([cmd, field])
+            const value =
+              typeof field === 'string'
+                ? item[field]
+                : 'code' in field
+                  ? item.codes
+                      .split(/\r?\n/)
+                      .map((s) => s.trim())
+                      .filter(Boolean)[field.code]
+                  : item.statuses[field.statusNote].note
+            if (cmd === 'read_field') return value
+            window.copied = value
+            return
+          }
           case 'copy_text':
             window.copied = args.text
             return
@@ -638,6 +679,136 @@ try {
   assert.equal(await el('.directory h1').innerText(), '邮箱账号')
   assert.equal(await search.inputValue(), 'A@example.com')
   assert.equal(await el('.account').count(), 0)
+
+  // Auto-filled logins follow the selected parent until the user edits the login.
+  await el('nav button').first().click()
+  await el('.account').filter({ hasText: 'B@example.com' }).click()
+  await click('添加平台')
+  const username = page.getByPlaceholder('用户名或邮箱地址')
+  const changeParent = async (label) => {
+    await combo('关联邮箱').click()
+    await option(label).click()
+  }
+  assert.equal(await username.inputValue(), 'B@example.com')
+  await changeParent('C · C@example.com')
+  assert.equal(await username.inputValue(), 'C@example.com')
+  await changeParent('不关联')
+  assert.equal(await username.inputValue(), '')
+  await changeParent('B · B@example.com')
+  assert.equal(await username.inputValue(), 'B@example.com')
+  await username.fill('manual-login')
+  await changeParent('C · C@example.com')
+  assert.equal(await username.inputValue(), 'manual-login')
+  await page.getByPlaceholder('如 Instagram').fill('Fixture')
+  await el('#password').fill('private-pw')
+  await click('双重验证与备用码')
+  await page.getByLabel('TOTP 密钥', { exact: true }).fill('JBSWY3DPEHPK3PXP')
+  await page.getByPlaceholder('每行一个').fill('first-code\n\n second-code ')
+  await click('辅助信息与备注')
+  await page.getByLabel('辅助电话', { exact: true }).fill('5551234')
+  await page.getByLabel('辅助邮箱', { exact: true }).fill('recovery@example.com')
+  await page.getByLabel('备注', { exact: true }).fill('private-note')
+
+  // Generator errors affect only the generated result.
+  await click('生成密码')
+  for (const invalid of ['7', '129', '8.5', '']) {
+    await lengthInput.fill(invalid)
+    assert.ok(await page.getByText('使用此密码', { exact: true }).isDisabled())
+    assert.ok(await el('form.modal-form').evaluate((form) => form.checkValidity()))
+  }
+  await lengthInput.fill('7')
+  await page.evaluate(() => {
+    window.fieldCalls = []
+  })
+  await click('保存账号')
+  await el('.otp').waitFor()
+  const detailTitle = (label) => el('.detail').getByTitle(label, { exact: true })
+  const editorTitle = (label) => el('dialog').getByTitle(label, { exact: true })
+  assert.deepEqual(await page.evaluate(() => window.fieldCalls), [])
+  await detailTitle('复制密码').click()
+  assert.equal(await page.evaluate(() => window.copied), 'private-pw')
+  assert.deepEqual(await page.evaluate(() => window.fieldCalls), [['copy_field', 'password']])
+  await detailTitle('显示密码').click()
+  await el('.detail').getByText('private-pw').waitFor()
+  await detailTitle('隐藏密码').click()
+  assert.equal(await el('.detail').getByText('private-pw').count(), 0)
+  await click('更多信息')
+  await page.getByText('private-note', { exact: true }).waitFor()
+  await detailTitle('复制TOTP 密钥').click()
+  assert.equal(await page.evaluate(() => window.copied), 'JBSWY3DPEHPK3PXP')
+  await detailTitle('复制备用码').click()
+  assert.equal(await page.evaluate(() => window.copied), 'first-code\n\n second-code ')
+  assert.ok(
+    await page.evaluate(
+      () =>
+        !window.fieldCalls.some(
+          ([cmd, field]) => cmd === 'read_field' && ['totp', 'codes'].includes(field),
+        ),
+    ),
+  )
+  await detailTitle('显示TOTP 密钥').click()
+  await detailTitle('显示备用码').click()
+  await detailTitle('复制这条备用码').last().click()
+  assert.equal(await page.evaluate(() => window.copied), 'second-code')
+  await click('更多信息')
+  await el('.codes').waitFor({ state: 'detached' })
+  await click('更多信息')
+  await detailTitle('显示备用码').waitFor()
+  await detailTitle('显示TOTP 密钥').waitFor()
+  assert.equal(await el('.detail').getByText('JBSWY3DPEHPK3PXP').count(), 0)
+  await page.evaluate(() => {
+    window.fieldCalls = []
+  })
+  await click('编辑')
+  assert.equal(await el('#password').inputValue(), '')
+  await changeParent('B · B@example.com')
+  assert.equal(await username.inputValue(), 'manual-login')
+  const security = el('dialog summary').filter({ hasText: '双重验证与备用码' })
+  await security.click()
+  await editorTitle('显示TOTP 密钥').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.fieldCalls), [])
+  await editorTitle('显示密码').click()
+  assert.equal(await el('#password').inputValue(), 'private-pw')
+  await editorTitle('隐藏密码').click()
+  assert.equal(await el('#password').inputValue(), '')
+  await editorTitle('显示TOTP 密钥').click()
+  await editorTitle('显示备用码').click()
+  await el('dialog textarea').waitFor()
+  await security.click()
+  await el('dialog textarea').waitFor({ state: 'detached' })
+  await security.click()
+  await editorTitle('显示TOTP 密钥').waitFor()
+  await editorTitle('显示备用码').waitFor()
+  await click('保存账号')
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.sentFields.filter((key) =>
+        ['password', 'totp', 'codes', 'phone', 'recovery', 'notes'].includes(key),
+      ),
+    ),
+    [],
+  )
+  await detailTitle('复制密码').click()
+  assert.equal(await page.evaluate(() => window.copied), 'private-pw')
+  await click('编辑')
+  await editorTitle('显示密码').click()
+  await el('#password').fill('')
+  await click('保存账号')
+  await el('.otp').waitFor()
+  assert.equal(await detailTitle('复制密码').count(), 0)
+
+  await click('锁定账号库')
+  await page.evaluate(() => {
+    window.rejectPassword = true
+  })
+  const master = page.getByPlaceholder('主密码', { exact: true })
+  await master.fill('wrong-master')
+  await page.getByTitle('显示主密码').click()
+  assert.equal(await master.getAttribute('type'), 'text')
+  await click('解锁')
+  await page.getByText('主密码不正确').waitFor()
+  assert.equal(await master.getAttribute('type'), 'password')
+  assert.equal(await master.inputValue(), '')
   assert.deepEqual(errors, [])
   console.log('Desktop interaction checks passed')
 } finally {

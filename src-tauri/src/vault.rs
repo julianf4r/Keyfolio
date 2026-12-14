@@ -1,5 +1,5 @@
 use crate::{
-    account::{Account, Summary},
+    account::{Account, Edit, Summary},
     crypto::{self, Key},
     Result,
 };
@@ -204,6 +204,26 @@ impl Vault {
 
     pub fn get(&self, id: &str) -> Result<Account> {
         get(&self.db, &self.key, id)
+    }
+
+    pub fn current(&self, id: &str, revision: u64) -> Result<Account> {
+        let account = self.get(id)?;
+        if account.revision != revision {
+            return Err(CONFLICT);
+        }
+        Ok(account)
+    }
+
+    pub fn save_edit(&mut self, edit: Edit) -> Result<String> {
+        self.ensure_writable()?;
+        let mut account = if edit.id.is_empty() {
+            Account::default()
+        } else {
+            self.current(&edit.id, edit.revision)?
+        };
+        edit.apply(&mut account)?;
+        // save rechecks the revision inside the write transaction.
+        self.save(account)
     }
 
     pub fn save(&mut self, mut account: Account) -> Result<String> {

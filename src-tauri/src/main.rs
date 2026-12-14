@@ -6,7 +6,7 @@ mod crypto;
 mod tests;
 mod vault;
 
-use account::Account;
+use account::{Detail, Edit, PrivateField};
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -98,13 +98,31 @@ async fn list(state: State<'_, Session>) -> Result<Listing> {
 }
 
 #[tauri::command]
-async fn detail(state: State<'_, Session>, id: String) -> Result<Account> {
-    state.with(|v| v.get(&id))
+async fn detail(state: State<'_, Session>, id: String) -> Result<Detail> {
+    state.with(|v| Ok(v.get(&id)?.detail()))
 }
 
 #[tauri::command]
-async fn save(state: State<'_, Session>, account: Account) -> Result<String> {
-    state.with(|v| v.save(account))
+async fn read_field(
+    state: State<'_, Session>,
+    id: String,
+    revision: u64,
+    field: PrivateField,
+) -> Result<String> {
+    state.with(|v| Ok(v.current(&id, revision)?.field(field)?.to_owned()))
+}
+
+#[tauri::command]
+fn copy_field(state: State<Session>, id: String, revision: u64, field: PrivateField) -> Result<()> {
+    state.with(|v| {
+        let account = v.current(&id, revision)?;
+        write_clipboard(account.field(field)?)
+    })
+}
+
+#[tauri::command]
+async fn save(state: State<'_, Session>, account: Edit) -> Result<String> {
+    state.with(|v| v.save_edit(account))
 }
 
 #[tauri::command]
@@ -124,6 +142,10 @@ async fn otp(state: State<'_, Session>, id: String) -> Result<(String, u64, u64)
 
 #[tauri::command]
 fn copy_text(text: String) -> Result<()> {
+    write_clipboard(&text)
+}
+
+fn write_clipboard(text: &str) -> Result<()> {
     arboard::Clipboard::new()
         .and_then(|mut c| c.set_text(text))
         .map_err(|_| "无法写入剪贴板")
@@ -142,6 +164,8 @@ fn main() {
             recover_as,
             list,
             detail,
+            read_field,
+            copy_field,
             save,
             remove,
             otp,

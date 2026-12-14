@@ -48,7 +48,16 @@ watchEffect(roll)
         v-model.number="sliderLength"
         :style="{ '--progress': progress }"
       />
-      <input aria-label="输入密码长度" type="number" :min="min" :max="max" v-model.number="length" />
+      <!-- Keep generator constraints separate from the account form. -->
+      <input
+        form=""
+        @keydown.enter.prevent
+        aria-label="输入密码长度"
+        type="number"
+        :min="min"
+        :max="max"
+        v-model.number="length"
+      />
     </div>
     <div class="choices">
       <label v-for="([name], i) in classes" :key="name">

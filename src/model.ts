@@ -22,13 +22,12 @@ export interface Listing {
   items: Summary[]
   damaged: number
 }
-export interface Account extends Base {
-  password: string
-  totp: string
-  codes: string
-  phone: string
-  recovery: string
-  notes: string
+export type EditableField = 'password' | 'totp' | 'codes' | 'phone' | 'recovery' | 'notes'
+export type PrivateField = EditableField | { code: number } | { statusNote: number }
+export interface Account extends Summary, Partial<Record<EditableField, string>> {
+  hasPassword: boolean
+  hasNotes: boolean
+  statusChange?: { index: number | null; value: Status | null }
   revision: number
 }
 export function blank(kind: Kind, parent?: Summary): Account {
@@ -39,12 +38,12 @@ export function blank(kind: Kind, parent?: Summary): Account {
     login: parent?.login ?? '',
     parent: parent?.id ?? '',
     icon: '',
-    password: '',
-    totp: '',
-    codes: '',
-    phone: '',
-    recovery: '',
-    notes: '',
+    hasPassword: false,
+    hasTotp: false,
+    hasCodes: false,
+    hasPhone: false,
+    hasRecovery: false,
+    hasNotes: false,
     created: '',
     updated: '',
     revision: 0,

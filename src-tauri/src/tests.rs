@@ -1,5 +1,5 @@
 use super::*;
-use account::{parse_totp, Status};
+use account::{parse_totp, Account, Status};
 use tempfile::tempdir;
 const PASSWORD: &str = "correct horse 123";
 
@@ -241,4 +241,115 @@ fn damage_after_open_blocks_partial_unlink_and_is_reported_on_reload() {
     assert_eq!(v.get(&child).unwrap().parent, email);
     assert_eq!(v.list().unwrap().damaged, 1);
     assert!(v.delete(&child, 1, 0).is_err());
+}
+
+#[test]
+fn detail_only_exposes_presence_and_field_access_checks_revision() {
+    let dir = tempdir().unwrap();
+    let mut vault = Vault::create(&dir.path().join("fields.db"), PASSWORD).unwrap();
+    let mut record = example("email");
+    record.phone = "5551234".into();
+    record.recovery = "backup@example.com".into();
+    record.codes = " first-code \r\n\n second-code ".into();
+    record.statuses.push(Status {
+        name: "验证".into(),
+        note: "private status".into(),
+        changed: "2024-01-01".into(),
+        expires: String::new(),
+    });
+    let id = vault.save(record).unwrap();
+    let account = vault.current(&id, 1).unwrap();
+    let detail = serde_json::to_value(account.detail()).unwrap();
+    for field in ["password", "totp", "codes", "phone", "recovery", "notes"] {
+        assert!(detail.get(field).is_none());
+    }
+    for flag in [
+        "hasPassword",
+        "hasTotp",
+        "hasCodes",
+        "hasPhone",
+        "hasRecovery",
+        "hasNotes",
+    ] {
+        assert_eq!(detail[flag], true);
+    }
+    assert_eq!(detail["statuses"][0]["note"], "");
+    assert_eq!(detail["revision"], 1);
+    assert_eq!(
+        account.field(PrivateField::Password).unwrap(),
+        "example-private-pass"
+    );
+    assert_eq!(account.field(PrivateField::Code(1)).unwrap(), "second-code");
+    assert!(account.field(PrivateField::Code(2)).is_err());
+    assert_eq!(
+        account.field(PrivateField::StatusNote(0)).unwrap(),
+        "private status"
+    );
+    assert!(account.field(PrivateField::StatusNote(1)).is_err());
+    assert!(vault.current(&id, 0).is_err());
+    assert!(vault.current("unknown", 1).is_err());
+    assert!(serde_json::from_str::<PrivateField>("\"unknown\"").is_err());
+}
+
+#[test]
+fn partial_edits_preserve_hidden_fields_and_only_clear_explicit_values() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("edits.db");
+    let mut vault = Vault::create(&path, PASSWORD).unwrap();
+    let mut record = example("platform");
+    record.phone = "5551234".into();
+    record.recovery = "backup@example.com".into();
+    for name in ["one", "two"] {
+        record.statuses.push(Status {
+            name: name.into(),
+            note: format!("note {name}"),
+            changed: "2024-01-01".into(),
+            expires: String::new(),
+        });
+    }
+    let id = vault.save(record).unwrap();
+    let detail = |v: &Vault| serde_json::to_value(v.get(&id).unwrap().detail()).unwrap();
+    let mut change = detail(&vault);
+    change["name"] = "Updated".into();
+    vault
+        .save_edit(serde_json::from_value(change.clone()).unwrap())
+        .unwrap();
+    assert!(vault
+        .save_edit(serde_json::from_value(change).unwrap())
+        .is_err());
+    let mut change = detail(&vault);
+    change["statusChange"] = serde_json::json!({"index":0, "value": {
+        "name":"one", "note":"updated note", "changed":"2024-01-02","expires":""
+    }});
+    vault
+        .save_edit(serde_json::from_value(change).unwrap())
+        .unwrap();
+    let stored = vault.get(&id).unwrap();
+    assert_eq!(stored.name, "Updated");
+    assert_eq!(stored.statuses[0].note, "updated note");
+    assert_eq!(stored.statuses[1].note, "note two");
+    assert_eq!(stored.password, "example-private-pass");
+    assert_eq!(stored.totp, "JBSWY3DPEHPK3PXP");
+    assert_eq!(stored.codes, "sample-backup-codes");
+    assert_eq!(stored.phone, "5551234");
+    assert_eq!(stored.recovery, "backup@example.com");
+    assert_eq!(stored.notes, "private notes");
+    let mut change = detail(&vault);
+    change["statusChange"] = serde_json::json!({"index":0,"value":null});
+    vault
+        .save_edit(serde_json::from_value(change).unwrap())
+        .unwrap();
+    let mut change = detail(&vault);
+    change["password"] = "replacement".into();
+    change["codes"] = "".into();
+    change["totp"] = "".into();
+    vault
+        .save_edit(serde_json::from_value(change).unwrap())
+        .unwrap();
+    drop(vault);
+    let stored = Vault::unlock(&path, PASSWORD).unwrap().get(&id).unwrap();
+    assert_eq!(stored.password, "replacement");
+    assert!(stored.codes.is_empty() && stored.totp.is_empty());
+    assert_eq!(stored.statuses.len(), 1);
+    assert_eq!(stored.statuses[0].note, "note two");
 }

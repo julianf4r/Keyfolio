@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import {
   Pencil,
   Trash2,
@@ -19,14 +19,16 @@ import Otp from './Otp.vue'
 const props = defineProps<{ account: Account; linked: Summary[]; today: string; readOnly: boolean }>()
 defineEmits<{ edit: []; remove: []; status: [index: number]; go: [id: string]; child: [] }>()
 const email = computed(() => props.account.kind === 'email')
-const more = computed(
-  () =>
-    props.account.totp ||
-    props.account.codes ||
-    props.account.phone ||
-    props.account.recovery ||
-    props.account.notes,
-)
+const more = computed(() => {
+  const a = props.account
+  return a.hasTotp || a.hasCodes || a.hasPhone || a.hasRecovery || a.hasNotes
+})
+const expanded = ref(false)
+const openStatuses = ref(new Set<number>())
+function toggleStatus(event: Event, i: number) {
+  if ((event.currentTarget as HTMLDetailsElement).open) openStatuses.value.add(i)
+  else openStatuses.value.delete(i)
+}
 </script>
 <template>
   <article class="detail scroll">
@@ -46,15 +48,17 @@ const more = computed(
     </header>
     <section class="card">
       <Field :label="email ? '邮箱地址' : '账号名'" :value="account.login" />
-      <Field label="密码" :value="account.password" secret />
-      <Otp v-if="account.totp" :id="account.id" />
-      <details v-if="more">
+      <Field v-if="account.hasPassword" label="密码" :account="account" field="password" secret />
+      <Otp v-if="account.hasTotp" :id="account.id" />
+      <details v-if="more" @toggle="expanded = ($event.target as HTMLDetailsElement).open">
         <summary><ChevronDown />更多信息</summary>
-        <Field label="TOTP 密钥" :value="account.totp" secret />
-        <Field label="备用码" :value="account.codes" secret codes />
-        <Field label="辅助电话" :value="account.phone" />
-        <Field label="辅助邮箱" :value="account.recovery" />
-        <Field label="备注" :value="account.notes" />
+        <template v-if="expanded">
+          <Field v-if="account.hasTotp" label="TOTP 密钥" :account="account" field="totp" secret />
+          <Field v-if="account.hasCodes" label="备用码" :account="account" field="codes" secret />
+          <Field v-if="account.hasPhone" label="辅助电话" :account="account" field="phone" />
+          <Field v-if="account.hasRecovery" label="辅助邮箱" :account="account" field="recovery" />
+          <Field v-if="account.hasNotes" label="备注" :account="account" field="notes" />
+        </template>
       </details>
     </section>
     <section>
@@ -65,7 +69,12 @@ const more = computed(
         <button v-if="!readOnly" class="link end" @click="$emit('status', -1)"><Plus />添加状态</button>
       </div>
       <div v-if="account.statuses.length" class="card">
-        <details v-for="(s, i) in account.statuses" :key="i" class="status">
+        <details
+          v-for="(s, i) in account.statuses"
+          :key="i"
+          class="status"
+          @toggle="toggleStatus($event, i)"
+        >
           <summary>
             <ChevronDown /><span class="truncate">{{ s.name }}</span>
             <span v-if="s.expires" class="end badge" :class="{ warning: due(s, today) }">
@@ -78,7 +87,12 @@ const more = computed(
               <Pencil />编辑状态
             </button>
           </div>
-          <Field label="状态备注" :value="s.note" />
+          <Field
+            v-if="openStatuses.has(i)"
+            label="状态备注"
+            :account="account"
+            :field="{ statusNote: i }"
+          />
           <div class="dates">
             <span
               >更改日期 <time :datetime="s.changed">{{ s.changed }}</time></span

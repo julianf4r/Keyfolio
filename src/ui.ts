@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { ref, watchEffect } from 'vue'
+import type { Account, PrivateField } from './model'
 export const theme = ref(localStorage.getItem('theme') || 'system')
 const system = window.matchMedia('(prefers-color-scheme: dark)')
 const systemTheme = ref(system.matches ? 'dark' : 'light')
@@ -24,3 +25,15 @@ export async function copy(text: string, label = '') {
   }
 }
 export const pick = (create: boolean) => invoke<string | null>('pick_file', { create })
+
+export function readField({ id, revision }: Account, field: PrivateField) {
+  return invoke<string>('read_field', { id, revision, field })
+}
+export async function copyField({ id, revision }: Account, field: PrivateField, label: string) {
+  try {
+    await invoke('copy_field', { id, revision, field })
+    notify(label + '已复制')
+  } catch (e) {
+    notify(String(e))
+  }
+}

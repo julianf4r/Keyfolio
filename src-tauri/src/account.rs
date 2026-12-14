@@ -160,3 +160,120 @@ pub fn parse_totp(raw: &str) -> Result<TOTP> {
     }
     Ok(otp)
 }
+
+// The database record never doubles as an IPC response or an edit request.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Detail {
+    #[serde(flatten)]
+    summary: Summary,
+    revision: u64,
+    has_password: bool,
+    has_notes: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrivateField {
+    Password,
+    Totp,
+    Codes,
+    Code(usize),
+    Phone,
+    Recovery,
+    Notes,
+    StatusNote(usize),
+}
+
+impl Account {
+    pub fn detail(&self) -> Detail {
+        Detail {
+            summary: self.summary(),
+            revision: self.revision,
+            has_password: !self.password.is_empty(),
+            has_notes: !self.notes.is_empty(),
+        }
+    }
+
+    pub fn field(&self, field: PrivateField) -> Result<&str> {
+        Ok(match field {
+            PrivateField::Password => &self.password,
+            PrivateField::Totp => &self.totp,
+            PrivateField::Codes => &self.codes,
+            PrivateField::Code(index) => self
+                .codes
+                .lines()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .nth(index)
+                .ok_or("未找到备用码")?,
+            PrivateField::Phone => &self.phone,
+            PrivateField::Recovery => &self.recovery,
+            PrivateField::Notes => &self.notes,
+            PrivateField::StatusNote(index) => &self.statuses.get(index).ok_or("未找到状态")?.note,
+        })
+    }
+}
+
+#[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(rename_all = "camelCase")]
+pub struct Edit {
+    pub id: String,
+    pub revision: u64,
+    kind: String,
+    icon: String,
+    name: String,
+    login: String,
+    parent: String,
+    // Omitted fields stay in Rust. An explicit empty string clears a field.
+    password: Option<String>,
+    totp: Option<String>,
+    codes: Option<String>,
+    phone: Option<String>,
+    recovery: Option<String>,
+    notes: Option<String>,
+    status_change: Option<StatusChange>,
+}
+
+#[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
+struct StatusChange {
+    index: Option<usize>,
+    value: Option<Status>,
+}
+
+impl Edit {
+    pub fn apply(mut self, account: &mut Account) -> Result<()> {
+        if let Some(mut change) = self.status_change.take() {
+            match (change.index, change.value.take()) {
+                (None, Some(status)) => account.statuses.push(status),
+                (Some(i), Some(status)) if i < account.statuses.len() => {
+                    account.statuses[i] = status
+                }
+                (Some(i), None) if i < account.statuses.len() => {
+                    account.statuses.remove(i);
+                }
+                _ => return Err("未找到状态"),
+            }
+            return Ok(());
+        }
+        account.kind = std::mem::take(&mut self.kind);
+        account.name = std::mem::take(&mut self.name);
+        account.login = std::mem::take(&mut self.login);
+        account.icon = std::mem::take(&mut self.icon);
+        account.parent = std::mem::take(&mut self.parent);
+        for (target, replacement) in [
+            (&mut account.password, self.password.take()),
+            (&mut account.totp, self.totp.take()),
+            (&mut account.codes, self.codes.take()),
+            (&mut account.phone, self.phone.take()),
+            (&mut account.recovery, self.recovery.take()),
+            (&mut account.notes, self.notes.take()),
+        ] {
+            if let Some(value) = replacement {
+                target.zeroize();
+                *target = value;
+            }
+        }
+        Ok(())
+    }
+}

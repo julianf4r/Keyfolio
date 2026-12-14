@@ -60,6 +60,7 @@ function remember(file: string) {
 }
 async function enter() {
   if (busy.value) return
+  visible.value = false
   if (create.value && password.value !== confirm.value) {
     error.value = '两次输入的主密码不一致'
     return
@@ -75,6 +76,7 @@ async function enter() {
     select(path.value, false)
     remember(path.value)
   } catch (e) {
+    if (!create.value) password.value = ''
     error.value = String(e)
   } finally {
     busy.value = false
