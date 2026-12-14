@@ -110,7 +110,7 @@ const deleteLinkedCount = ref(0)
 const error = ref(''),
   loadError = ref('')
 const busy = ref(false)
-const pendingRefresh = ref<{ id: string; error: string }>()
+const pendingRefresh = ref<{ id: string; position?: number; error: string }>()
 let request = 0
 function close() {
   modal.value = ''
@@ -163,17 +163,26 @@ function apply(f: ReturnType<typeof filters>) {
   criteria.value = f
   close()
 }
-async function reload(id: string) {
+async function reload(id: string, position?: number) {
   if (busy.value) return
   busy.value = true
-  pendingRefresh.value = { id, error: '' }
+  pendingRefresh.value = { id, position, error: '' }
   try {
     listing.value = await invoke<Listing>('list')
     pendingRefresh.value = undefined
-    if (id && items.value.some((a) => a.id === id)) go(id)
+    if (position === undefined) {
+      // New accounts may belong to a different section, e.g. adding a platform from an email.
+      if (items.value.some((a) => a.id === id)) go(id)
+    } else {
+      const rows = results.value
+      const next =
+        rows.find((a) => a.id === (id || selected.value)) ?? rows[Math.min(position, rows.length - 1)]
+      if (next) go(next.id)
+      else selected.value = ''
+    }
     notify(id ? '已保存' : '账号已删除')
   } catch (e) {
-    pendingRefresh.value = { id, error: String(e) || '无法读取账号库' }
+    pendingRefresh.value = { id, position, error: String(e) || '无法读取账号库' }
   } finally {
     busy.value = false
   }
@@ -199,13 +208,20 @@ async function commit(account?: Account) {
   } finally {
     busy.value = false
   }
+  const position =
+    account && !account.id
+      ? undefined
+      : Math.max(
+          0,
+          results.value.findIndex((a) => a.id === selected.value),
+        )
   // The write is final. Invalidate even in-flight detail reads before refreshing the list.
   close()
   ++request
   detail.value = undefined
   loadError.value = ''
   listing.value = { items: [], damaged: 0 }
-  await reload(id)
+  await reload(id, position)
 }
 async function lock() {
   if (busy.value) return
@@ -386,7 +402,11 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
         <CircleAlert />
         <h2>{{ pendingRefresh.id ? '已保存修改' : '账号已删除' }}，列表刷新失败</h2>
         <p class="error" role="alert">{{ pendingRefresh.error }}</p>
-        <button class="primary" :disabled="busy" @click="reload(pendingRefresh.id)">
+        <button
+          class="primary"
+          :disabled="busy"
+          @click="reload(pendingRefresh.id, pendingRefresh.position)"
+        >
           <RefreshCw />重新加载
         </button>
       </template>

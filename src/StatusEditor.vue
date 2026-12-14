@@ -13,8 +13,15 @@ const props = defineProps<{
   error: string
 }>()
 const emit = defineEmits<{ close: []; submit: [value: Account] }>()
-const entry = ref(
-  clone(props.account.statuses[props.index] || { name: '', note: '', changed: day(), expires: '' }),
+const original = props.account.statuses[props.index] ?? {
+  name: '',
+  note: '',
+  changed: day(),
+  expires: '',
+}
+const entry = ref(clone(original))
+const dirty = computed(() =>
+  (['name', 'note', 'changed', 'expires'] as const).some((key) => entry.value[key] !== original[key]),
 )
 const names = computed(() => props.names.map((name) => [name, name] as const))
 const removing = ref(false)
@@ -29,7 +36,9 @@ function save() {
 </script>
 <template>
   <Modal
+    v-slot="{ requestClose }"
     small
+    :dirty="dirty"
     :title="removing ? '移除状态' : index < 0 ? '添加状态' : '编辑状态'"
     :busy="busy"
     @close="$emit('close')"
@@ -72,7 +81,7 @@ function save() {
           type="button"
           class="end"
           :disabled="busy"
-          @click="removing ? (removing = false) : $emit('close')"
+          @click="removing ? (removing = false) : requestClose()"
         >
           取消
         </button>

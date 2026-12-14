@@ -7,14 +7,16 @@ import { filters, type Summary } from './model'
 const props = defineProps<{ model: ReturnType<typeof filters>; names: string[]; emails: Summary[] }>()
 defineEmits<{ close: []; apply: [value: ReturnType<typeof filters>] }>()
 const f = ref({ ...props.model })
-const statuses = computed(
-  () =>
-    [
-      ['', '所有状态'],
-      ['-', '无状态'],
-      ...props.names.map((name) => ['+' + name, name] as const),
-    ] as const,
-)
+const statuses = computed(() => {
+  const names = new Set(props.names)
+  // The last account with the selected status may have just left the results.
+  if (props.model.status.startsWith('+')) names.add(props.model.status.slice(1))
+  return [
+    ['', '所有状态'],
+    ['-', '无状态'],
+    ...Array.from(names, (name) => ['+' + name, name] as const),
+  ] as const
+})
 const parents = computed(
   () =>
     [

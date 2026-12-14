@@ -17,6 +17,20 @@ const parents = computed(
     ] as const,
 )
 const form = ref(clone(props.account))
+const editable = [
+  'kind',
+  'icon',
+  'name',
+  'login',
+  'parent',
+  'password',
+  'totp',
+  'codes',
+  'phone',
+  'recovery',
+  'notes',
+] as const
+const dirty = computed(() => editable.some((key) => form.value[key] !== props.account[key]))
 const visible = ref(false)
 const revealKey = ref(false)
 const generator = ref(false)
@@ -69,7 +83,13 @@ function applyPassword(password: string) {
 }
 </script>
 <template>
-  <Modal :title="form.id ? '编辑账号' : '添加账号'" :busy="busy" @close="$emit('close')">
+  <Modal
+    v-slot="{ requestClose }"
+    :dirty="dirty"
+    :title="form.id ? '编辑账号' : '添加账号'"
+    :busy="busy"
+    @close="$emit('close')"
+  >
     <form
       class="modal-form"
       autocomplete="off"
@@ -223,7 +243,7 @@ function applyPassword(password: string) {
       </div>
       <footer>
         <span class="error" v-if="error" role="alert">{{ error }}</span>
-        <button type="button" class="end" :disabled="busy" @click="$emit('close')">取消</button>
+        <button type="button" class="end" :disabled="busy" @click="requestClose">取消</button>
         <button class="primary" :disabled="busy || uploading">
           {{ busy ? '保存中…' : '保存账号' }}
         </button>
