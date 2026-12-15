@@ -111,7 +111,7 @@ function removeFilter(id: string) {
   if (appliedId.value === id) appliedId.value = ''
 }
 const activeCount = computed(() => ruleCount(criteria.value))
-const sort = ref('updated')
+const sort = ref('name')
 const candidates = computed(() => {
   const tokens = query.value.trim().toLowerCase().split(/\s+/)
   return groups.value[section.value].filter((a) => {
