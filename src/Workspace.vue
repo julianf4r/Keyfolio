@@ -552,7 +552,7 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTa
     @close="close"
     @submit="commit"
   />
-  <ExportDialog v-if="modal === 'export'" :accounts="results" @close="close" />
+  <ExportDialog v-if="modal === 'export'" :read-only="readOnly" :accounts="results" @close="close" />
   <Filters
     v-if="modal === 'filters'"
     :model="criteria"

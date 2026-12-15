@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { ChevronDown, Eye, EyeOff, FileKey2 } from '@lucide/vue'
+import { ChevronDown, Eye, EyeOff, FileKey2, Pencil } from '@lucide/vue'
 import Modal from './Modal.vue'
+import Choice from './Choice.vue'
+import NoteEditor from './NoteEditor.vue'
+import { builtins, customName, previewTemplate, type NoteTemplate } from './noteTemplate'
 import type { Summary } from './model'
 import { exportGroups } from './services'
 import { notify } from './ui'
 
-const props = defineProps<{ accounts: Summary[] }>()
+const props = defineProps<{ accounts: Summary[]; readOnly: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 // Capture the visible results once, even if a date-based filter changes while the dialog is open.
 const groups = exportGroups(props.accounts)
@@ -20,8 +23,49 @@ const warning = ref(false)
 const error = ref('')
 const mismatch = computed(() => password.value !== confirm.value)
 
+const editing = ref(false)
+const saved = ref<NoteTemplate[]>([])
+const selected = ref(builtins[0].id)
+const custom = ref<NoteTemplate>()
+const loadError = ref('')
+const loading = ref(true)
+const available = computed(() => [...builtins, ...saved.value, ...(custom.value ? [custom.value] : [])])
+const options = computed(() => available.value.map((item) => [item.id, item.name] as const))
+const current = computed(() => available.value.find((item) => item.id === selected.value) ?? builtins[0])
+const check = computed(() => previewTemplate(current.value.text))
+onMounted(async () => {
+  try {
+    const result = await invoke<{ items: NoteTemplate[]; damaged: boolean }>('note_templates')
+    saved.value = result.items
+    if (result.damaged) loadError.value = '部分模板无法读取'
+  } catch (e) {
+    loadError.value = String(e)
+  } finally {
+    loading.value = false
+  }
+})
+function useText(text: string) {
+  if (text !== current.value.text) {
+    custom.value = { id: 'custom', revision: 0, name: customName, text }
+    selected.value = 'custom'
+  }
+  editing.value = false
+}
+function store(item: NoteTemplate) {
+  const i = saved.value.findIndex((it) => it.id === item.id)
+  if (i === -1) saved.value.push(item)
+  else saved.value[i] = item
+  selected.value = item.id
+  editing.value = false
+}
+function remove(id: string) {
+  saved.value = saved.value.filter((it) => it.id !== id)
+  selected.value = builtins[0].id
+  editing.value = false
+}
+
 function submit() {
-  if (busy.value || mismatch.value) return
+  if (busy.value || mismatch.value || check.value.error) return
   visible.value = false
   if (!password.value) warning.value = true
   else save()
@@ -32,7 +76,11 @@ async function save() {
   busy.value = true
   error.value = ''
   try {
-    const written = await invoke<boolean>('export_kdbx', { groups, password: password.value })
+    const written = await invoke<boolean>('export_kdbx', {
+      groups,
+      password: password.value,
+      noteTemplate: current.value.text,
+    })
     if (written) {
       password.value = confirm.value = ''
       emit('close')
@@ -59,9 +107,26 @@ async function save() {
             <span class="end">{{ group.accounts.length }}</span>
           </div>
         </details>
-        <p class="muted">
-          按服务类型分组，组内按名称排序。导出名称、用户名、密码和 TOTP，备用码写入条目备注。
-        </p>
+        <div class="stack compact">
+          <h3>条目备注</h3>
+          <div class="row">
+            <Choice
+              class="grow"
+              label="备注模板"
+              v-model="selected"
+              :options="options"
+              :disabled="busy"
+            />
+            <button type="button" :disabled="busy || loading" @click="editing = true">
+              <Pencil />编辑模板
+            </button>
+          </div>
+          <small v-if="loadError" class="error">{{ loadError }}</small>
+          <small v-if="check.error" class="error">{{ check.error }}</small>
+          <small v-else-if="check.sensitive" class="sensitive"
+            >此模板会将密码或 TOTP 密钥写入备注，请留意可见范围。</small
+          >
+        </div>
         <label for="export-password"
           >数据库密码（可选）
           <span class="input-wrap">
@@ -105,12 +170,22 @@ async function save() {
       <footer>
         <small>KDBX 4.1</small>
         <button type="button" class="end" :disabled="busy" @click="emit('close')">取消</button>
-        <button class="primary" :disabled="busy || mismatch || !count">
+        <button class="primary" :disabled="busy || mismatch || !count || !!check.error">
           {{ busy ? '正在导出…' : '选择保存位置' }}
         </button>
       </footer>
     </form>
   </Modal>
+  <NoteEditor
+    v-if="editing"
+    :item="current"
+    :saved="saved"
+    :read-only="readOnly"
+    @close="editing = false"
+    @saved="store"
+    @deleted="remove"
+    @use="useText"
+  />
   <Modal v-if="warning" title="使用空密码导出？" small @close="warning = false">
     <div class="scroll">
       <p>任何拿到文件的人都可以用空密码打开它，查看账号密码、TOTP 密钥和备用码。</p>
@@ -122,6 +197,9 @@ async function save() {
   </Modal>
 </template>
 <style scoped>
+.sensitive {
+  color: var(--warn);
+}
 .modal-form .export-summary {
   border: 1px solid var(--edge);
   background: var(--background);

@@ -26,6 +26,7 @@ try {
   await page.addInitScript(() => {
     let items = []
     let saved = []
+    let templates = []
     const filterList = () => ({ items: structuredClone(saved), damaged: false })
     window.fieldCalls = []
     window.copyCount = 0
@@ -59,7 +60,20 @@ try {
             if (window.failRecovery) throw '无法创建文件'
             window.damaged = 0
             return { items: summary(), filters: filterList(), damaged: 0 }
+          case 'note_templates':
+            return { items: structuredClone(templates), damaged: false }
+          case 'save_note_template': {
+            const template = JSON.parse(JSON.stringify(args.template))
+            template.id ||= crypto.randomUUID()
+            template.revision++
+            templates = [...templates.filter((t) => t.id !== template.id), template]
+            return structuredClone(template)
+          }
+          case 'delete_note_template':
+            templates = templates.filter((t) => t.id !== args.id)
+            return
           case 'export_kdbx': {
+            window.noteTemplate = args.noteTemplate
             window.exportCalls = (window.exportCalls ?? 0) + 1
             if (window.failExport) throw '文件已存在'
             window.exported = args.groups.map(({ name, accounts }) => ({
@@ -691,6 +705,7 @@ try {
     { name: 'Gmail', logins: ['mail1@example.com'] },
   ])
   assert.equal(await page.evaluate(() => window.emptyPassword), false)
+  assert.equal(await page.evaluate(() => window.noteTemplate), '{{备用码}}')
   await searchBox.fill('')
   const expected = await el('.account small').allTextContents()
   assert.equal(expected.length, 8)
@@ -699,11 +714,59 @@ try {
   assert.equal(await el('#export-password').inputValue(), '')
   await el('.export-summary summary').click()
   await shot('export')
+  await click('编辑模板')
+  const templateText = page.getByLabel('备注模板内容')
+  const editor = page.getByRole('dialog', { name: '编辑备注模板' })
+  const templateName = page.getByLabel('模板名称')
+  assert.equal(await templateText.inputValue(), '{{备用码}}')
+  await templateText.fill('账号：X\n电话：{{辅助电话}}\n备用码：\n{{备用码}}')
+  await templateText.evaluate((input) => input.setSelectionRange(3, 4))
+  await editor.getByRole('button', { name: '账号名', exact: true }).click()
+  const handover = '账号：{{账号名}}\n电话：{{辅助电话}}\n备用码：\n{{备用码}}'
+  assert.equal(await templateText.inputValue(), handover)
+  assert.match(await editor.locator('pre').innerText(), /alex@example.com/)
+  assert.equal(await templateText.evaluate((input) => input.selectionStart), 10)
+  await shot('note-editor')
+  await click('保存模板')
+  await templateName.fill('工作交接')
+  await click('保存并使用')
+  assert.equal(await combo('备注模板').innerText(), '工作交接')
+  await click('编辑模板')
+  await templateText.fill('{{拼写错误}}')
+  assert.ok(await editor.getByText('本次使用').isDisabled())
+  await templateText.fill('密钥：{{TOTP密钥}}')
+  await editor.getByText('另存为').click()
+  await templateName.fill('工作交接')
+  assert.ok(await page.getByText('保存并使用').isDisabled())
+  await templateName.fill('第二份')
+  await click('保存并使用')
+  await el('.sensitive').waitFor()
+  await click('编辑模板')
+  await templateText.fill('更新：{{备注}}')
+  await click('更新模板')
+  await templateName.fill('新名称')
+  await click('确认更新')
+  assert.equal(await combo('备注模板').innerText(), '新名称')
+  await click('编辑模板')
+  assert.equal(await templateText.inputValue(), '更新：{{备注}}')
+  await page.getByTitle('删除备注模板').click()
+  await click('确认删除')
+  await combo('备注模板').click()
+  assert.equal(await option('新名称').count(), 0)
+  await option('工作交接').click()
+  await click('编辑模板')
+  await templateText.fill('本次使用 {{备注}}')
+  await editor.getByText('本次使用', { exact: true }).click()
+  assert.equal(await combo('备注模板').innerText(), '本次自定义')
+  await combo('备注模板').click()
+  await option('工作交接').click()
   await saveFile.click()
   await click('使用空密码导出')
   await el('dialog').waitFor({ state: 'detached' })
   assert.deepEqual(await page.evaluate(() => window.exported), [{ name: 'Gmail', logins: expected }])
   assert.equal(await page.evaluate(() => window.emptyPassword), true)
+  assert.equal(await page.evaluate(() => window.noteTemplate), handover)
+  assert.ok(!(await page.evaluate(() => JSON.stringify(localStorage).includes('工作交接'))))
   assert.equal(await page.evaluate(() => window.fieldCalls.length), readsBefore)
   await searchBox.fill('mail1')
   await page.getByTitle('筛选账号').click()
@@ -738,6 +801,14 @@ try {
   await page.getByPlaceholder('主密码', { exact: true }).fill('demo-pass')
   await click('解锁')
   await savedFilters.getByText('常用邮箱').click()
+  await exportButton.click()
+  await combo('备注模板').click()
+  await option('工作交接').click()
+  await click('编辑模板')
+  assert.equal(await templateText.inputValue(), handover)
+  assert.equal(await editor.getByText('更新模板').count(), 0)
+  await editor.getByText('取消').click()
+  await click('取消')
   await page.getByTitle('筛选账号').click()
   assert.equal(await page.getByTitle('删除筛选方案').count(), 0)
   assert.equal(await page.getByText('更新方案').count(), 0)

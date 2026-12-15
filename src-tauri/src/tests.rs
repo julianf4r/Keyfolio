@@ -138,6 +138,7 @@ fn isolated_damage_preserves_other_accounts() {
     let linked = v.save(linked).unwrap();
     let before = v.get(&last).unwrap();
     let filter = v.save_filter(sample_filter("recover me")).unwrap();
+    let template = v.save_note_template(note_template("recover me")).unwrap();
     drop(v);
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute(
@@ -156,6 +157,10 @@ fn isolated_damage_preserves_other_accounts() {
     assert_eq!(v.get(&last).unwrap().parent, broken);
     assert!(v.save(example("platform")).is_err());
     assert!(v.save_filter(sample_filter("blocked")).is_err());
+    assert!(v.save_note_template(note_template("blocked")).is_err());
+    assert!(v
+        .delete_note_template(&template.id, template.revision)
+        .is_err());
     assert!(v.delete_filter(&filter.id, filter.revision).is_err());
     assert!(v.save(v.get(&first).unwrap()).is_err());
     assert!(v.delete(&last, 1, 0).is_err());
@@ -166,6 +171,7 @@ fn isolated_damage_preserves_other_accounts() {
     assert!(v.delete(&last, 1, 0).is_err());
     let list = v.recover_as(&target).unwrap();
     assert_eq!(list.filters.items[0].conditions, filter.conditions);
+    assert_eq!(v.note_templates().unwrap().items[0].text, template.text);
     assert_eq!(list.damaged, 0);
     assert_eq!(list.items.len(), 3);
     assert!(v.get(&broken).is_err());
@@ -669,7 +675,8 @@ fn kdbx_round_trip_and_selection() {
     ];
     for (filename, password) in [("test.kdbx", "Demo pass"), ("blank.kdbx", "")] {
         let path = dir.path().join(filename);
-        v.export_kdbx(&path, &groups, password).unwrap();
+        v.export_kdbx(&path, &groups, password, "{{备用码}}")
+            .unwrap();
         let bytes = fs::read(&path).unwrap();
         assert_eq!(&bytes[8..12], &[1, 0, 4, 0]);
         let open = |p| Database::open(&mut bytes.as_slice(), DatabaseKey::new().with_password(p));
@@ -720,18 +727,150 @@ fn kdbx_export_fails_without_overwriting_or_leaving_partial_files() {
         }],
     }];
     let path = dir.path().join("export.kdbx");
-    assert!(v.export_kdbx(&path, &[], "").is_err());
+    assert!(v.export_kdbx(&path, &[], "", "").is_err());
     groups[0].accounts.push(ExportAccount {
         id: id.clone(),
         revision: 1,
     });
-    assert!(v.export_kdbx(&path, &groups, "").is_err());
+    assert!(v.export_kdbx(&path, &groups, "", "{{备用码}}").is_err());
     groups[0].accounts.pop();
     v.save(v.get(&id).unwrap()).unwrap();
-    assert!(v.export_kdbx(&path, &groups, "").is_err());
+    assert!(v.export_kdbx(&path, &groups, "", "{{备用码}}").is_err());
     assert!(!path.exists());
     groups[0].accounts[0].revision = 2;
     fs::write(&path, b"existing").unwrap();
-    assert!(v.export_kdbx(&path, &groups, "").is_err());
+    assert!(v.export_kdbx(&path, &groups, "", "{{备用码}}").is_err());
     assert_eq!(fs::read(&path).unwrap(), b"existing");
+}
+
+fn note_template(name: &str) -> NoteTemplate {
+    NoteTemplate {
+        id: String::new(),
+        revision: 0,
+        name: name.into(),
+        text: "Private template {{账号名}}".into(),
+    }
+}
+
+#[test]
+fn encrypted_note_templates_are_lazy_isolated_and_revision_checked() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("old.db");
+    let mut v = Vault::create(&path, PASSWORD).unwrap();
+    v.save(example("email")).unwrap();
+    let original = fs::read(&path).unwrap();
+    assert!(v.note_templates().unwrap().items.is_empty());
+    assert!(v.save_note_template(note_template("  ")).is_err());
+    assert!(v.save_note_template(note_template("仅备用码")).is_err());
+    assert_eq!(original, fs::read(&path).unwrap());
+    let first = v.save_note_template(note_template("  Handover  ")).unwrap();
+    assert!(v.save_note_template(note_template("handover")).is_err());
+    let second = v.save_note_template(note_template("Other")).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    for secret in ["Handover", "Private template", "{{账号名}}"] {
+        assert!(!String::from_utf8_lossy(&bytes).contains(secret));
+    }
+    drop(v);
+    let mut v = Vault::unlock(&path, PASSWORD).unwrap();
+    let mut list = v.note_templates().unwrap();
+    assert_eq!(list.items.len(), 2);
+    let mut edit = list.items.remove(0);
+    assert_eq!(edit.name, "Handover");
+    edit.name = "Transfer".into();
+    edit.text = "工作\n{{备注}}".into();
+    let saved = v.save_note_template(edit).unwrap();
+    assert_eq!(saved.revision, 2);
+    assert!(v.delete_note_template(&first.id, first.revision).is_err());
+    assert!(v.save_note_template(first).is_err());
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute("UPDATE note_templates SET payload=(SELECT payload FROM note_templates WHERE id=?1) WHERE id=?2", [&saved.id, &second.id]).unwrap();
+    let list = v.note_templates().unwrap();
+    assert!(list.damaged);
+    assert_eq!(list.items.len(), 1);
+    assert_eq!(list.items[0].text, saved.text);
+    assert_eq!(v.list().unwrap().damaged, 0);
+    v.delete_note_template(&saved.id, saved.revision).unwrap();
+    assert!(v.note_templates().unwrap().items.is_empty());
+    assert!(v.save_note_template(saved).is_err());
+}
+
+#[test]
+fn kdbx_custom_notes_are_per_account_non_recursive_and_preserve_empty_labels() {
+    use keepass::{db::fields, Database, DatabaseKey};
+    use vault::export::ExportAccount;
+    let dir = tempdir().unwrap();
+    let mut v = Vault::create(&dir.path().join("source.db"), PASSWORD).unwrap();
+    let mut email = example("email");
+    email.name = "邮箱".into();
+    email.notes = "{{密码}}\n第二行".into();
+    email.codes = "111\n222".into();
+    let id = v.save(email).unwrap();
+    let mut child = example("platform");
+    child.parent = id.clone();
+    child.name = "工作平台".into();
+    child.phone = "123".into();
+    child.login_status = Some(Status {
+        name: "正常登录".into(),
+        note: "已核对".into(),
+        changed: "2024-03-12".into(),
+        expires: String::new(),
+    });
+    for name in ["状态甲", "状态乙"] {
+        child.statuses.push(Status {
+            name: name.into(),
+            note: "备注".into(),
+            changed: "2024-03-13".into(),
+            expires: String::new(),
+        });
+    }
+    let platform = v.save(child).unwrap();
+    let groups = [
+        ExportGroup {
+            name: "Gmail".into(),
+            accounts: vec![ExportAccount { id, revision: 1 }],
+        },
+        ExportGroup {
+            name: "Facebook".into(),
+            accounts: vec![ExportAccount {
+                id: platform,
+                revision: 1,
+            }],
+        },
+    ];
+    let path = dir.path().join("custom.kdbx");
+    for bad in ["{{未定义}}", "{{账号名", "备注}}"] {
+        assert!(v.export_kdbx(&path, &groups, PASSWORD, bad).is_err());
+        assert!(!path.exists());
+    }
+    let text = "{{ 服务类型 }} {{名称}}/{{名称}}\n电话：{{辅助电话}}\n{{关联邮箱}}{{关联平台}}\n{{登录状态}}{{登录状态备注}}{{自定义状态}}{{自定义状态备注}}\n{{备注}}\n{{备用码}}";
+    v.export_kdbx(&path, &groups, PASSWORD, text).unwrap();
+    let db = Database::open(
+        &mut fs::File::open(&path).unwrap(),
+        DatabaseKey::new().with_password(PASSWORD),
+    )
+    .unwrap();
+    let root = db.root();
+    let gmail = root.group_by_name("Gmail").unwrap();
+    let e = gmail.entry_by_name("邮箱").unwrap();
+    assert_eq!(
+        e.get(fields::NOTES),
+        Some("Gmail 邮箱/邮箱\n电话：\n工作平台\n\n{{密码}}\n第二行\n111\n222")
+    );
+    assert!(e.fields[fields::NOTES].is_protected());
+    let facebook = root.group_by_name("Facebook").unwrap();
+    let p = facebook.entry_by_name("工作平台").unwrap();
+    assert_eq!(p.get(fields::NOTES), Some("Facebook 工作平台/工作平台\n电话：123\nalice@example.com\n正常登录已核对状态甲、状态乙状态甲：备注\n状态乙：备注\nprivate notes\nsample-backup-codes"));
+    assert_eq!(p.get_password(), Some("example-private-pass"));
+    assert!(p.get("TimeOtp-Secret-Base32").is_some());
+    let fields: serde_json::Value =
+        serde_json::from_str(include_str!("../../src/noteFields.json")).unwrap();
+    let tokens = fields
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|g| g.as_object().unwrap().keys())
+        .map(|name| format!("{{{{{name}}}}}"))
+        .collect::<String>();
+    v.export_kdbx(&dir.path().join("all.kdbx"), &groups, PASSWORD, &tokens)
+        .unwrap();
 }

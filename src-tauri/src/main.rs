@@ -10,7 +10,12 @@ use account::{Detail, Edit, PrivateField};
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
-use vault::{export::ExportGroup, filters::SavedFilter, Listing, Vault};
+use vault::{
+    export::ExportGroup,
+    filters::SavedFilter,
+    templates::{NoteTemplate, Templates},
+    Listing, Vault,
+};
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -83,10 +88,29 @@ fn lock(state: State<Session>) -> Result<()> {
 }
 
 #[tauri::command]
+async fn note_templates(state: State<'_, Session>) -> Result<Templates> {
+    state.with(|vault| vault.note_templates())
+}
+
+#[tauri::command]
+async fn save_note_template(
+    state: State<'_, Session>,
+    template: NoteTemplate,
+) -> Result<NoteTemplate> {
+    state.with(|vault| vault.save_note_template(template))
+}
+
+#[tauri::command]
+async fn delete_note_template(state: State<'_, Session>, id: String, revision: u64) -> Result<()> {
+    state.with(|vault| vault.delete_note_template(&id, revision))
+}
+
+#[tauri::command]
 async fn export_kdbx(
     app: AppHandle,
     state: State<'_, Session>,
     groups: Vec<ExportGroup>,
+    note_template: String,
     password: String,
 ) -> Result<bool> {
     let password = Zeroizing::new(password);
@@ -106,7 +130,7 @@ async fn export_kdbx(
     {
         path.as_mut_os_string().push(".kdbx");
     }
-    state.with(|vault| vault.export_kdbx(&path, &groups, &password))?;
+    state.with(|vault| vault.export_kdbx(&path, &groups, &password, &note_template))?;
     Ok(true)
 }
 
@@ -198,6 +222,9 @@ fn main() {
             pick_file,
             enter,
             lock,
+            note_templates,
+            save_note_template,
+            delete_note_template,
             export_kdbx,
             save_as,
             recover_as,

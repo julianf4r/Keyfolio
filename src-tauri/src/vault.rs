@@ -1,5 +1,7 @@
 pub mod export;
 pub mod filters;
+mod notes;
+pub mod templates;
 
 use crate::{
     account::{Account, Edit, Summary},
@@ -200,6 +202,7 @@ impl Vault {
                 return Err(READ);
             }
             filters::recover(&source, &tx, &self.key)?;
+            templates::recover(&source, &tx, &self.key)?;
             tx.commit().map_err(|_| WRITE)?;
         }
         source.commit().map_err(|_| READ)?;
