@@ -719,11 +719,11 @@ code,
   font-size: 14px;
   color: var(--text);
 }
-.status-note {
+.note-indicator {
   display: inline-flex;
   color: var(--accent);
 }
-.status-note svg {
+.note-indicator svg {
   width: 15px;
   height: 15px;
 }

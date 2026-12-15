@@ -244,6 +244,17 @@ fn damage_after_open_blocks_partial_unlink_and_is_reported_on_reload() {
 }
 
 #[test]
+fn account_note_indicator_ignores_whitespace_without_exposing_notes() {
+    let mut account = example("email");
+    for (note, expected) in [("", false), ("  \n\t", false), (" private note ", true)] {
+        account.notes = note.into();
+        let detail = serde_json::to_value(account.detail()).unwrap();
+        assert_eq!(detail["hasNotes"], expected);
+        assert!(detail.get("notes").is_none());
+    }
+}
+
+#[test]
 fn status_summaries_distinguish_blank_notes_without_including_text() {
     let mut account = example("email");
     for note in ["", "  \n\t", " private status "] {

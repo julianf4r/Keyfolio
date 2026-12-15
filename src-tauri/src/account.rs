@@ -205,7 +205,7 @@ impl Account {
             summary: self.summary(),
             revision: self.revision,
             has_password: !self.password.is_empty(),
-            has_notes: !self.notes.is_empty(),
+            has_notes: !self.notes.trim().is_empty(),
         }
     }
 

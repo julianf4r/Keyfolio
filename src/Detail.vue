@@ -10,13 +10,13 @@ import {
   CircleAlert,
   Link2,
   Tags,
-  StickyNote,
 } from '@lucide/vue'
 import { due, dateTime, type Account, type Summary } from './model'
 import { copy, isCopyClick } from './ui'
 import Avatar from './Avatar.vue'
 import Field from './Field.vue'
 import Otp from './Otp.vue'
+import NoteIndicator from './NoteIndicator.vue'
 const props = defineProps<{ account: Account; linked: Summary[]; today: string; readOnly: boolean }>()
 defineEmits<{ edit: []; remove: []; status: [index: number]; go: [id: string]; child: [] }>()
 const email = computed(() => props.account.kind === 'email')
@@ -52,7 +52,7 @@ function toggleStatus(event: Event, i: number) {
       <Field v-if="account.hasPassword" label="密码" :account="account" field="password" secret />
       <Otp v-if="account.hasTotp" :id="account.id" />
       <details v-if="more" @toggle="expanded = ($event.target as HTMLDetailsElement).open">
-        <summary><ChevronDown />更多信息</summary>
+        <summary><ChevronDown />更多信息<NoteIndicator v-if="account.hasNotes" /></summary>
         <template v-if="expanded">
           <Field v-if="account.hasTotp" label="TOTP 密钥" :account="account" field="totp" secret />
           <Field v-if="account.hasCodes" label="备用码" :account="account" field="codes" secret />
@@ -78,9 +78,7 @@ function toggleStatus(event: Event, i: number) {
         >
           <summary>
             <ChevronDown /><span class="truncate">{{ s.name }}</span>
-            <span v-if="s.hasNote" class="status-note" role="img" aria-label="有备注" title="有备注">
-              <StickyNote aria-hidden="true" />
-            </span>
+            <NoteIndicator v-if="s.hasNote" />
             <span v-if="s.expires" class="end badge" :class="{ warning: due(s, today) }">
               <CircleAlert v-if="due(s, today)" />{{ s.expires }} {{ due(s, today) ? '已到期' : '到期' }}
             </span>

@@ -90,7 +90,7 @@ try {
             return {
               ...summary().find((i) => i.id === args.id),
               hasPassword: !!item.password,
-              hasNotes: !!item.notes,
+              hasNotes: !!item.notes?.trim(),
             }
           }
           case 'read_field':
@@ -354,6 +354,10 @@ try {
   await click('保存状态')
   await el('dialog').waitFor({ state: 'detached' })
   await noteIndicator.waitFor()
+  const moreInfo = el('.detail summary').filter({ hasText: '更多信息' })
+  const accountNote = moreInfo.getByRole('img', { name: '有备注' })
+  assert.ok(await moreInfo.isVisible())
+  assert.equal(await accountNote.count(), 0)
   assert.equal(await el('.status[open]').count(), 0)
   assert.equal(await page.getByText('已联系支持').count(), 0)
   assert.deepEqual(await page.evaluate(() => window.fieldCalls), [])
@@ -834,6 +838,8 @@ try {
   const detailTitle = (label) => el('.detail').getByTitle(label, { exact: true })
   const editorTitle = (label) => el('dialog').getByTitle(label, { exact: true })
   assert.deepEqual(await page.evaluate(() => window.fieldCalls), [])
+  assert.ok(await accountNote.isVisible())
+  assert.equal(await page.getByText('private-note', { exact: true }).count(), 0)
   await checkCopy(el('.field .masked'), 'private-pw')
   assert.deepEqual(await page.evaluate(() => window.fieldCalls), [['copy_field', 'password']])
   const beforeToggle = await copyCount()
@@ -841,7 +847,7 @@ try {
   await el('.detail').getByText('private-pw').waitFor()
   await detailTitle('隐藏密码').click()
   assert.equal(await el('.detail').getByText('private-pw').count(), 0)
-  await click('更多信息')
+  await accountNote.click()
   await page.getByText('private-note', { exact: true }).waitFor()
   assert.equal(await copyCount(), beforeToggle)
   const note = page.getByText('private-note', { exact: true })
@@ -875,6 +881,7 @@ try {
   assert.equal(await copyCount(), beforeGap)
   await click('更多信息')
   await el('.codes').waitFor({ state: 'detached' })
+  assert.ok(await accountNote.isVisible())
   await click('更多信息')
   await detailTitle('显示备用码').waitFor()
   await detailTitle('显示TOTP 密钥').waitFor()
