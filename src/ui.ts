@@ -16,6 +16,14 @@ export function notify(text: string) {
   window.clearTimeout(timer)
   timer = window.setTimeout(() => (message.value = ''), 2400)
 }
+// Keep embedded buttons independent and let users select part of a field.
+export function isCopyClick(event: MouseEvent) {
+  if (event.composedPath().some((node) => node instanceof HTMLButtonElement)) return false
+  const selection = window.getSelection()
+  return (
+    !selection || selection.isCollapsed || !selection.containsNode(event.currentTarget as Node, true)
+  )
+}
 export async function copy(text: string, label = '') {
   try {
     await invoke('copy_text', { text })

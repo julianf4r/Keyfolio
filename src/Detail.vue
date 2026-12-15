@@ -12,7 +12,7 @@ import {
   Tags,
 } from '@lucide/vue'
 import { due, dateTime, type Account, type Summary } from './model'
-import { copy } from './ui'
+import { copy, isCopyClick } from './ui'
 import Avatar from './Avatar.vue'
 import Field from './Field.vue'
 import Otp from './Otp.vue'
@@ -35,7 +35,7 @@ function toggleStatus(event: Event, i: number) {
     <header class="row">
       <Avatar :icon="account.icon" :name="account.name" :kind="account.kind" />
       <div class="grow">
-        <div class="row name-title">
+        <div class="row name-title copyable" @click="isCopyClick($event) && copy(account.name, '名称')">
           <h2>{{ account.name }}</h2>
           <button class="icon" title="复制名称" @click="copy(account.name, '名称')"><Copy /></button>
         </div>

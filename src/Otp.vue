@@ -2,7 +2,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Copy } from '@lucide/vue'
-import { copy, notify } from './ui'
+import { copy, isCopyClick, notify } from './ui'
 const props = defineProps<{ id: string }>()
 const code = ref(''),
   left = ref(0),
@@ -58,7 +58,7 @@ onMounted(() => {
 onUnmounted(() => clearInterval(timer))
 </script>
 <template>
-  <div class="field otp">
+  <div class="field otp" :class="{ copyable: code }" @click="code && isCopyClick($event) && copyOtp()">
     <div class="grow">
       <small>动态验证码</small>
       <div class="error" v-if="error">{{ error }}</div>

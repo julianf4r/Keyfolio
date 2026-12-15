@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Eye, EyeOff, Copy } from '@lucide/vue'
-import { copy, copyField, readField, notify } from './ui'
+import { copy, isCopyClick, copyField, readField, notify } from './ui'
 import type { Account, PrivateField } from './model'
 const props = defineProps<{
   label: string
@@ -13,6 +13,7 @@ const props = defineProps<{
 const text = ref(props.value ?? '')
 const show = ref(false)
 const loading = ref(false)
+const showCodes = computed(() => props.field === 'codes' && show.value)
 let active = true
 async function toggle() {
   if (show.value) {
@@ -51,11 +52,16 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div v-if="text || secret" class="field">
+  <div
+    v-if="text || secret"
+    class="field"
+    :class="{ copyable: !showCodes }"
+    @click="!showCodes && isCopyClick($event) && copyValue()"
+  >
     <div class="grow">
       <small>{{ label }}</small>
       <p v-if="secret && !show" class="masked">••••••••••</p>
-      <div v-else-if="field === 'codes'" class="codes">
+      <div v-else-if="showCodes" class="codes">
         <button
           v-for="(line, i) in text.split(/\r?\n/).filter((s) => s.trim())"
           :key="i"

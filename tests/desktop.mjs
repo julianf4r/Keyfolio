@@ -26,6 +26,7 @@ try {
   await page.addInitScript(() => {
     let items = []
     window.fieldCalls = []
+    window.copyCount = 0
     const summary = () =>
       items.map(({ password, totp, codes, notes, phone, recovery, statuses, ...a }) => ({
         ...a,
@@ -108,10 +109,12 @@ try {
                       .filter(Boolean)[field.code]
                   : item.statuses[field.statusNote].note
             if (cmd === 'read_field') return value
+            window.copyCount++
             window.copied = value
             return
           }
           case 'copy_text':
+            window.copyCount++
             window.copied = args.text
             return
           case 'otp':
@@ -131,6 +134,13 @@ try {
     }
   })
   const el = (s) => page.locator(s)
+  const copyCount = () => page.evaluate(() => window.copyCount)
+  const checkCopy = async (target, value, options) => {
+    const before = await copyCount()
+    await target.click(options)
+    assert.equal(await copyCount(), before + 1)
+    assert.equal(await page.evaluate(() => window.copied), value)
+  }
   const positions = (...selectors) =>
     page.evaluate(
       (selectors) =>
@@ -225,8 +235,11 @@ try {
   await page.getByLabel('TOTP 密钥', { exact: true }).fill('JBSWY3DPEHPK3PXP')
   await click('保存账号')
   await el('.otp').waitFor()
-  await page.getByTitle('复制验证码').click()
-  assert.equal(await page.evaluate(() => window.copied), '123456')
+  await checkCopy(el('.detail h2'), 'Gmail')
+  await checkCopy(el('.field').first().locator('small'), 'alicia@example.com')
+  await checkCopy(el('.field').first(), 'alicia@example.com', { position: { x: 5, y: 5 } })
+  await checkCopy(el('.otp strong'), '123456')
+  await checkCopy(page.getByTitle('复制验证码'), '123456')
   await click('添加状态')
   await page.getByPlaceholder('如 待验证、临时受限').fill('待验证')
   await dateInput('更改日期').fill('2024-01-01')
@@ -304,6 +317,7 @@ try {
       return node.scrollTop > 0 && node.scrollWidth === node.clientWidth
     }),
   )
+  await checkCopy(generated, await generated.textContent())
   await el('.generator [title="复制密码"]').click()
   assert.equal(await page.evaluate(() => window.copied), await generated.textContent())
   assert.equal((await generated.textContent()).length, 128)
@@ -348,6 +362,7 @@ try {
       .evaluateAll((times) => times.map((time) => time.getBoundingClientRect().top))
     assert.equal(first, second)
   }
+  await checkCopy(el('.status .field p'), '已联系支持')
   await page.getByTitle('复制状态备注').click()
   assert.equal(await page.evaluate(() => window.copied), '已联系支持')
   await click('编辑状态')
@@ -804,15 +819,25 @@ try {
   const detailTitle = (label) => el('.detail').getByTitle(label, { exact: true })
   const editorTitle = (label) => el('dialog').getByTitle(label, { exact: true })
   assert.deepEqual(await page.evaluate(() => window.fieldCalls), [])
-  await detailTitle('复制密码').click()
-  assert.equal(await page.evaluate(() => window.copied), 'private-pw')
+  await checkCopy(el('.field .masked'), 'private-pw')
   assert.deepEqual(await page.evaluate(() => window.fieldCalls), [['copy_field', 'password']])
+  const beforeToggle = await copyCount()
   await detailTitle('显示密码').click()
   await el('.detail').getByText('private-pw').waitFor()
   await detailTitle('隐藏密码').click()
   assert.equal(await el('.detail').getByText('private-pw').count(), 0)
   await click('更多信息')
   await page.getByText('private-note', { exact: true }).waitFor()
+  assert.equal(await copyCount(), beforeToggle)
+  const note = page.getByText('private-note', { exact: true })
+  const boundsNote = await note.boundingBox()
+  await page.mouse.move(boundsNote.x + 2, boundsNote.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(boundsNote.x + 45, boundsNote.y + 8, { steps: 4 })
+  await page.mouse.up()
+  assert.ok(await page.evaluate(() => window.getSelection().toString().length > 0))
+  assert.equal(await copyCount(), beforeToggle)
+  await checkCopy(note, 'private-note')
   await detailTitle('复制TOTP 密钥').click()
   assert.equal(await page.evaluate(() => window.copied), 'JBSWY3DPEHPK3PXP')
   await detailTitle('复制备用码').click()
@@ -827,8 +852,12 @@ try {
   )
   await detailTitle('显示TOTP 密钥').click()
   await detailTitle('显示备用码').click()
-  await detailTitle('复制这条备用码').last().click()
-  assert.equal(await page.evaluate(() => window.copied), 'second-code')
+  await checkCopy(detailTitle('复制这条备用码').last(), 'second-code')
+  const beforeGap = await copyCount()
+  await el('.field')
+    .filter({ has: el('.codes') })
+    .click({ position: { x: 5, y: 5 } })
+  assert.equal(await copyCount(), beforeGap)
   await click('更多信息')
   await el('.codes').waitFor({ state: 'detached' })
   await click('更多信息')
@@ -891,6 +920,9 @@ try {
   await page.waitForFunction(() => document.querySelector('.otp button').disabled)
   assert.deepEqual(await otpPositions(), beforeRefresh)
   assert.doesNotMatch(await el('.otp strong').innerText(), /123/)
+  const beforePending = await copyCount()
+  await el('.otp strong').click()
+  assert.equal(await copyCount(), beforePending)
   await page.evaluate(() => window.finishOtp())
   await el('.otp strong')
     .filter({ hasText: /8765\s*4321/ })

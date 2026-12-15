@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, useTemplateRef, watch, watchEffect } from 'vue'
 import { RefreshCw, Check, Copy } from '@lucide/vue'
 import { generate, classes, minPasswordLength as min, maxPasswordLength as max } from './model'
-import { copy, message } from './ui'
+import { copy, isCopyClick, message } from './ui'
 const props = defineProps<{ standalone?: boolean }>()
 defineEmits<{ use: [password: string] }>()
 const panel = useTemplateRef('panel')
@@ -30,7 +30,12 @@ watchEffect(roll)
 <template>
   <div class="generator stack" ref="panel">
     <div class="row">
-      <code ref="preview" class="grow" tabindex="0"
+      <code
+        ref="preview"
+        class="grow"
+        tabindex="0"
+        :class="{ copyable: password }"
+        @click="password && isCopyClick($event) && copy(password, '密码')"
         ><span>{{ password || `请选择字符类型及 ${min}–${max} 位长度` }}</span></code
       >
       <button type="button" class="icon" title="重新生成" @click="roll"><RefreshCw /></button>
