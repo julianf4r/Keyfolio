@@ -10,6 +10,7 @@ import {
   CircleAlert,
   Link2,
   Tags,
+  StickyNote,
 } from '@lucide/vue'
 import { due, dateTime, type Account, type Summary } from './model'
 import { copy, isCopyClick } from './ui'
@@ -77,6 +78,9 @@ function toggleStatus(event: Event, i: number) {
         >
           <summary>
             <ChevronDown /><span class="truncate">{{ s.name }}</span>
+            <span v-if="s.hasNote" class="status-note" role="img" aria-label="有备注" title="有备注">
+              <StickyNote aria-hidden="true" />
+            </span>
             <span v-if="s.expires" class="end badge" :class="{ warning: due(s, today) }">
               <CircleAlert v-if="due(s, today)" />{{ s.expires }} {{ due(s, today) ? '已到期' : '到期' }}
             </span>
@@ -88,7 +92,7 @@ function toggleStatus(event: Event, i: number) {
             </button>
           </div>
           <Field
-            v-if="openStatuses.has(i)"
+            v-if="s.hasNote && openStatuses.has(i)"
             label="状态备注"
             :account="account"
             :field="{ statusNote: i }"

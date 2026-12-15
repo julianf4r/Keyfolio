@@ -719,6 +719,14 @@ code,
   font-size: 14px;
   color: var(--text);
 }
+.status-note {
+  display: inline-flex;
+  color: var(--accent);
+}
+.status-note svg {
+  width: 15px;
+  height: 15px;
+}
 .status-actions {
   padding: 7px 13px;
 }

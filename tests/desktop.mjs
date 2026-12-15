@@ -30,7 +30,7 @@ try {
     const summary = () =>
       items.map(({ password, totp, codes, notes, phone, recovery, statuses, ...a }) => ({
         ...a,
-        statuses: statuses.map((s) => ({ ...s, note: '' })),
+        statuses: statuses.map(({ note, ...s }) => ({ ...s, hasNote: !!note.trim() })),
         hasTotp: !!totp,
         hasCodes: !!codes,
         hasPhone: !!phone,
@@ -337,6 +337,8 @@ try {
   await el('.detail header img[src^="data:image/png"]').waitFor()
   await page.getByTitle('复制名称').click()
   assert.equal(await page.evaluate(() => window.copied), 'Gmail')
+  const noteIndicator = el('.status summary').getByRole('img', { name: '有备注' })
+  assert.equal(await noteIndicator.count(), 0)
   await el('.status summary').click()
   await click('编辑状态')
   await el('dialog textarea').fill('已联系支持')
@@ -346,10 +348,18 @@ try {
   await page.keyboard.press('Escape')
   await click('继续编辑')
   assert.equal(await el('dialog textarea').inputValue(), '已联系支持')
+  await page.evaluate(() => {
+    window.fieldCalls = []
+  })
   await click('保存状态')
   await el('dialog').waitFor({ state: 'detached' })
-  await el('.status summary').click()
+  await noteIndicator.waitFor()
+  assert.equal(await el('.status[open]').count(), 0)
+  assert.equal(await page.getByText('已联系支持').count(), 0)
+  assert.deepEqual(await page.evaluate(() => window.fieldCalls), [])
+  await noteIndicator.click()
   await page.getByText('已联系支持').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.fieldCalls), [['read_field', { statusNote: 0 }]])
   const dates = el('.detail > .dates')
   const statusDates = el('.status .field + .dates')
   assert.match(await dates.innerText(), /添加日期.*\d{2}:\d{2}\s*更新日期.*\d{2}:\d{2}/)
@@ -372,6 +382,11 @@ try {
   await el('dialog').waitFor({ state: 'detached' })
   await el('.status summary').click()
   assert.match(await statusDates.innerText(), /^更改日期\s*2024-01-01$/)
+  await click('编辑状态')
+  await el('dialog textarea').fill('')
+  await click('保存状态')
+  await el('.status:not([open]) summary').waitFor()
+  assert.equal(await noteIndicator.count(), 0)
   await el('.relation').first().click()
   await click('添加状态')
   await combo('状态名称').click()

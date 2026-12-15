@@ -11,8 +11,8 @@ const account: Summary = {
   parent: 'mail',
   created: new Date(2024, 0, 1, 0, 1).toISOString(),
   statuses: [
-    { name: '待验证', changed: '2024-02-20', expires: '2024-03-01', note: '' },
-    { name: '停用', changed: '2024-03-02', expires: '2024-04-03', note: '' },
+    { name: '待验证', changed: '2024-02-20', expires: '2024-03-01', hasNote: false },
+    { name: '停用', changed: '2024-03-02', expires: '2024-04-03', hasNote: true },
   ],
 }
 const today = '2024-03-01'

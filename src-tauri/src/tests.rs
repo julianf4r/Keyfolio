@@ -244,6 +244,28 @@ fn damage_after_open_blocks_partial_unlink_and_is_reported_on_reload() {
 }
 
 #[test]
+fn status_summaries_distinguish_blank_notes_without_including_text() {
+    let mut account = example("email");
+    for note in ["", "  \n\t", " private status "] {
+        account.statuses.push(Status {
+            name: format!("status {}", account.statuses.len()),
+            note: note.into(),
+            changed: "2024-01-01".into(),
+            expires: String::new(),
+        });
+    }
+    let summary = serde_json::to_value(account.summary()).unwrap();
+    for (i, expected) in [false, false, true].into_iter().enumerate() {
+        let status = &summary["statuses"][i];
+        assert_eq!(status["hasNote"], expected);
+        assert!(status.get("note").is_none());
+    }
+    account.statuses[2].note.clear();
+    let detail = serde_json::to_value(account.detail()).unwrap();
+    assert_eq!(detail["statuses"][2]["hasNote"], false);
+}
+
+#[test]
 fn detail_only_exposes_presence_and_field_access_checks_revision() {
     let dir = tempdir().unwrap();
     let mut vault = Vault::create(&dir.path().join("fields.db"), PASSWORD).unwrap();
@@ -273,7 +295,8 @@ fn detail_only_exposes_presence_and_field_access_checks_revision() {
     ] {
         assert_eq!(detail[flag], true);
     }
-    assert_eq!(detail["statuses"][0]["note"], "");
+    assert_eq!(detail["statuses"][0]["hasNote"], true);
+    assert!(detail["statuses"][0].get("note").is_none());
     assert_eq!(detail["revision"], 1);
     assert_eq!(
         account.field(PrivateField::Password).unwrap(),

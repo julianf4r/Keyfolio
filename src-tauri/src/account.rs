@@ -36,6 +36,15 @@ pub struct Account {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct StatusSummary {
+    name: String,
+    changed: String,
+    expires: String,
+    has_note: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Summary {
     id: String,
     kind: String,
@@ -43,7 +52,7 @@ pub struct Summary {
     name: String,
     login: String,
     parent: String,
-    statuses: Vec<Status>,
+    statuses: Vec<StatusSummary>,
     created: String,
     updated: String,
     has_totp: bool,
@@ -54,10 +63,6 @@ pub struct Summary {
 
 impl Account {
     pub fn summary(&self) -> Summary {
-        let mut statuses = self.statuses.clone();
-        for s in &mut statuses {
-            s.note.zeroize();
-        }
         Summary {
             id: self.id.clone(),
             kind: self.kind.clone(),
@@ -65,7 +70,16 @@ impl Account {
             name: self.name.clone(),
             login: self.login.clone(),
             parent: self.parent.clone(),
-            statuses,
+            statuses: self
+                .statuses
+                .iter()
+                .map(|status| StatusSummary {
+                    name: status.name.clone(),
+                    changed: status.changed.clone(),
+                    expires: status.expires.clone(),
+                    has_note: !status.note.trim().is_empty(),
+                })
+                .collect(),
             created: self.created.clone(),
             updated: self.updated.clone(),
             has_totp: !self.totp.is_empty(),

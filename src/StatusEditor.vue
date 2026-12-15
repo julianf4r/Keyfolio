@@ -3,7 +3,7 @@ import Choice from './Choice.vue'
 import DatePicker from './DatePicker.vue'
 import { computed, onMounted, ref } from 'vue'
 import { Trash2 } from '@lucide/vue'
-import { clone, day, type Account } from './model'
+import { clone, day, type Account, type Status } from './model'
 import Modal from './Modal.vue'
 import { readField } from './ui'
 const props = defineProps<{
@@ -14,14 +14,13 @@ const props = defineProps<{
   error: string
 }>()
 const emit = defineEmits<{ close: []; submit: [value: Account] }>()
-const original = clone(
-  props.account.statuses[props.index] ?? {
-    name: '',
-    note: '',
-    changed: day(),
-    expires: '',
-  },
-)
+const current = props.account.statuses[props.index]
+const original: Status = {
+  name: current?.name ?? '',
+  note: '',
+  changed: current?.changed ?? day(),
+  expires: current?.expires ?? '',
+}
 const entry = ref(clone(original))
 const loading = ref(props.index >= 0)
 const loadError = ref('')

@@ -1,6 +1,8 @@
 export type Kind = 'email' | 'platform'
 export type Section = 'all' | Kind | 'due'
-export type Status = { name: string; changed: string; expires: string; note: string }
+type StatusInfo = { name: string; changed: string; expires: string }
+export type Status = StatusInfo & { note: string }
+type StatusSummary = StatusInfo & { hasNote: boolean }
 interface Base {
   id: string
   name: string
@@ -8,7 +10,7 @@ interface Base {
   kind: Kind
   icon: string
   parent: string
-  statuses: Status[]
+  statuses: StatusSummary[]
   created: string
   updated: string
 }
@@ -59,7 +61,7 @@ export function dateTime(value: string) {
   const d = new Date(value)
   return day(d) + ' ' + d.toTimeString().slice(0, 5)
 }
-export const due = (s: Status, today: string) => !!s.expires && s.expires <= today
+export const due = (s: StatusInfo, today: string) => !!s.expires && s.expires <= today
 export const overdue = (a: Base, today: string) => a.statuses.some((s) => due(s, today))
 export function filters() {
   return { status: '', parent: '', otp: '', recovery: '', codes: '', since: '', until: '', expires: '' }
