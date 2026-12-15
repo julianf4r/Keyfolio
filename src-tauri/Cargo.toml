@@ -21,8 +21,13 @@ argon2 = "0.5"
 totp-rs = { version = "5", features = ["otpauth", "zeroize"] }
 arboard = { version = "3", default-features = false }
 tempfile = "3"
+keepass = { version = "0.18.9", features = ["save_kdbx4"] }
 
 [profile.dev.package.argon2]
 opt-level = 3
 [profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.rust-argon2]
+opt-level = 3
+[profile.dev.package.blake2b_simd]
 opt-level = 3

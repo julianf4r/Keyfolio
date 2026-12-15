@@ -54,6 +54,7 @@ struct StatusSummary {
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
     id: String,
+    revision: u64,
     kind: String,
     icon: String,
     service: Option<String>,
@@ -102,6 +103,7 @@ impl Account {
     pub fn summary(&self) -> Summary {
         Summary {
             id: self.id.clone(),
+            revision: self.revision,
             kind: self.kind.clone(),
             icon: self.icon.clone(),
             service: self.service.clone(),
@@ -227,7 +229,6 @@ pub fn parse_totp(raw: &str) -> Result<TOTP> {
 pub struct Detail {
     #[serde(flatten)]
     summary: Summary,
-    revision: u64,
     has_password: bool,
     has_notes: bool,
 }
@@ -251,7 +252,6 @@ impl Account {
     pub fn detail(&self) -> Detail {
         Detail {
             summary: self.summary(),
-            revision: self.revision,
             has_password: !self.password.is_empty(),
             has_notes: !self.notes.trim().is_empty(),
         }

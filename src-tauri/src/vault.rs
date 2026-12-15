@@ -1,3 +1,4 @@
+pub mod export;
 pub mod filters;
 
 use crate::{
@@ -55,6 +56,11 @@ fn initialize(path: &Path) -> Result<NamedTempFile> {
 }
 
 fn publish(file: NamedTempFile, path: &Path) -> Result<Connection> {
+    publish_file(file, path)?;
+    connect(path)
+}
+
+fn publish_file(file: NamedTempFile, path: &Path) -> Result<()> {
     // Some removable volumes support neither exclusive rename nor hard links.
     // Retain atomic publication where available, otherwise reserve a new file first.
     if let Err(err) = file.persist_noclobber(path) {
@@ -75,7 +81,7 @@ fn publish(file: NamedTempFile, path: &Path) -> Result<Connection> {
         target.sync_all().map_err(|_| WRITE)?;
         pending.keep().map_err(|_| WRITE)?;
     }
-    connect(path)
+    Ok(())
 }
 
 fn new_database(path: &Path, key: &Key, salt: [u8; 16]) -> Result<NamedTempFile> {

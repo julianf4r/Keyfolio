@@ -630,3 +630,108 @@ fn damaged_filter_is_isolated_from_accounts_and_other_filters() {
     assert!(v.delete_filter(&second.id, second.revision).is_err());
     v.save(example("email")).unwrap();
 }
+
+#[test]
+fn kdbx_round_trip_and_selection() {
+    use keepass::{db::fields, Database, DatabaseKey, DatabaseVersion};
+    use vault::export::ExportAccount;
+    let dir = tempdir().unwrap();
+    let mut v = Vault::create(&dir.path().join("source.db"), PASSWORD).unwrap();
+    let mut add = |name: &str, totp: &str| {
+        let mut a = example("platform");
+        a.name = name.into();
+        a.password = " <p&ss> 密码 ".into();
+        a.codes = "first-code\nsecond-code".into();
+        a.totp = totp.into();
+        if totp.is_empty() {
+            a.codes.clear();
+            a.password.clear();
+        }
+        let id = v.save(a).unwrap();
+        ExportAccount { id, revision: 1 }
+    };
+    let b = add("Beta", "");
+    let a = add("Alpha", "jbsw y3dp-ehpk3pxp");
+    let c = add(
+        "测试 & 示例",
+        "otpauth://totp/Demo?secret=JBSWY3DPEHPK3PXP&algorithm=SHA256&digits=8&period=45",
+    );
+    add("excluded", "");
+    let groups = [
+        ExportGroup {
+            name: "Facebook".into(),
+            accounts: vec![a, b],
+        },
+        ExportGroup {
+            name: "自定义".into(),
+            accounts: vec![c],
+        },
+    ];
+    for (filename, password) in [("test.kdbx", "Demo pass"), ("blank.kdbx", "")] {
+        let path = dir.path().join(filename);
+        v.export_kdbx(&path, &groups, password).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(&bytes[8..12], &[1, 0, 4, 0]);
+        let open = |p| Database::open(&mut bytes.as_slice(), DatabaseKey::new().with_password(p));
+        assert!(open("wrong").is_err());
+        let db = open(password).unwrap();
+        assert_eq!(db.config.version, DatabaseVersion::KDB4(1));
+        let root = db.root();
+        assert_eq!(root.entries().count(), 0);
+        assert_eq!(root.groups().count(), 2);
+        let group = root.group_by_name("Facebook").unwrap();
+        let entries: Vec<_> = group.entries().collect();
+        assert_eq!(entries.len(), 2);
+        let first = &entries[0];
+        assert_eq!(first.get_title(), Some("Alpha"));
+        assert_eq!(first.get_username(), Some("alice@example.com"));
+        assert_eq!(first.get_password(), Some(" <p&ss> 密码 "));
+        assert_eq!(first.get(fields::NOTES), Some("first-code\nsecond-code"));
+        assert_eq!(first.get("TimeOtp-Secret-Base32"), Some("JBSWY3DPEHPK3PXP"));
+        assert_eq!(first.get("TimeOtp-Algorithm"), Some("HMAC-SHA-1"));
+        for key in [fields::PASSWORD, fields::NOTES, "TimeOtp-Secret-Base32"] {
+            assert!(first.fields[key].is_protected());
+        }
+        assert_eq!(entries[1].get_title(), Some("Beta"));
+        assert!(entries[1].get("TimeOtp-Secret-Base32").is_none());
+        assert!(entries[1].get_password().unwrap_or_default().is_empty());
+        assert!(entries[1].get(fields::NOTES).is_none());
+        let custom = root.group_by_name("自定义").unwrap();
+        assert_eq!(custom.entries().count(), 1);
+        let item = custom.entry_by_name("测试 & 示例").unwrap();
+        assert_eq!(item.get("TimeOtp-Algorithm"), Some("HMAC-SHA-256"));
+        assert_eq!(item.get("TimeOtp-Length"), Some("8"));
+        assert_eq!(item.get("TimeOtp-Period"), Some("45"));
+    }
+    assert_eq!(v.list().unwrap().items.len(), 4);
+}
+
+#[test]
+fn kdbx_export_fails_without_overwriting_or_leaving_partial_files() {
+    use vault::export::ExportAccount;
+    let dir = tempdir().unwrap();
+    let mut v = Vault::create(&dir.path().join("test.db"), PASSWORD).unwrap();
+    let id = v.save(example("email")).unwrap();
+    let mut groups = [ExportGroup {
+        name: "Gmail".into(),
+        accounts: vec![ExportAccount {
+            id: id.clone(),
+            revision: 1,
+        }],
+    }];
+    let path = dir.path().join("export.kdbx");
+    assert!(v.export_kdbx(&path, &[], "").is_err());
+    groups[0].accounts.push(ExportAccount {
+        id: id.clone(),
+        revision: 1,
+    });
+    assert!(v.export_kdbx(&path, &groups, "").is_err());
+    groups[0].accounts.pop();
+    v.save(v.get(&id).unwrap()).unwrap();
+    assert!(v.export_kdbx(&path, &groups, "").is_err());
+    assert!(!path.exists());
+    groups[0].accounts[0].revision = 2;
+    fs::write(&path, b"existing").unwrap();
+    assert!(v.export_kdbx(&path, &groups, "").is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"existing");
+}

@@ -13,7 +13,7 @@ import {
   type Rule,
   type Conditions,
 } from '../src/conditions'
-import { serviceName } from '../src/services'
+import { exportGroups, serviceName } from '../src/services'
 
 const account: Summary = {
   ...blank('platform'),
@@ -30,6 +30,29 @@ const account: Summary = {
   ],
 }
 const today = '2024-03-01'
+test('KDBX 按服务分组并按名称排序，只传账号标识与版本，不改变当前列表', () => {
+  const rows = [
+    { ...account, id: 'z', name: 'Z', service: 'facebook', revision: 3 },
+    { ...account, id: 'unknown', name: 'X', service: '' },
+    { ...account, id: 'a', name: 'A', icon: 'Facebook' },
+    { ...account, id: 'a2', name: 'A', service: 'Facebook' },
+    { ...account, id: 'custom', name: 'Example', service: '自建服务' },
+    { ...blank('email'), id: 'mail', name: 'Gmail 备用' },
+  ]
+  const groups = exportGroups(rows)
+  expect(groups).toHaveLength(4)
+  const byName = (name: string) => groups.find((g) => g.name === name)?.accounts
+  expect(byName('Facebook')).toEqual([
+    { id: 'a', revision: 0 },
+    { id: 'a2', revision: 0 },
+    { id: 'z', revision: 3 },
+  ])
+  expect(byName('未设置')).toEqual([{ id: 'unknown', revision: 0 }])
+  expect(byName('自建服务')).toEqual([{ id: 'custom', revision: 0 }])
+  expect(byName('Gmail')).toEqual([{ id: 'mail', revision: 0 }])
+  expect(rows[0].id).toBe('z')
+  expect(exportGroups([])).toEqual([])
+})
 test('按本地日期和到期日判断提醒', () => {
   expect(day(new Date(2024, 2, 1, 0, 1))).toBe(today)
   expect(overdue(account, '2024-02-29')).toBe(false)

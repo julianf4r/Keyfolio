@@ -59,6 +59,19 @@ try {
             if (window.failRecovery) throw '无法创建文件'
             window.damaged = 0
             return { items: summary(), filters: filterList(), damaged: 0 }
+          case 'export_kdbx': {
+            window.exportCalls = (window.exportCalls ?? 0) + 1
+            if (window.failExport) throw '文件已存在'
+            window.exported = args.groups.map(({ name, accounts }) => ({
+              name,
+              logins: accounts.map((row) => {
+                if (Object.keys(row).sort().join() !== 'id,revision') throw '意外导出字段'
+                return items.find((a) => a.id === row.id && a.revision === row.revision).login
+              }),
+            }))
+            window.emptyPassword = args.password === ''
+            return !window.cancelExport
+          }
           case 'save_filter': {
             if (window.failFilter) throw '保存失败'
             const filter = JSON.parse(JSON.stringify(args.filter))
@@ -625,6 +638,8 @@ try {
   await combo('排序').click()
   await option('最近更新').click()
   await savedFilters.getByText('待验证的邮箱').click()
+  const exportButton = page.getByTitle('导出当前列表为 KDBX')
+  assert.ok(await exportButton.isDisabled())
   assert.equal(await el('.account').count(), 0)
   assert.equal(await el('.directory h1').innerText(), '邮箱账号')
   assert.equal(await searchBox.inputValue(), 'mail1')
@@ -649,6 +664,48 @@ try {
     await el('.saved-filters .scroll').evaluate((node) => node.scrollHeight <= node.clientHeight),
   )
   await shot('saved-sidebar')
+  // Export respects search, section and saved conditions, without exposing credentials to the view.
+  const readsBefore = await page.evaluate(() => window.fieldCalls.length)
+  await exportButton.click()
+  const saveFile = page.getByRole('button', { name: '选择保存位置' })
+  await saveFile.click()
+  await click('返回设置密码')
+  assert.equal(await page.evaluate(() => window.exportCalls), undefined)
+  await el('#export-password').fill('export-test')
+  await page.getByPlaceholder('再次输入数据库密码').fill('different')
+  assert.ok(await saveFile.isDisabled())
+  await page.getByPlaceholder('再次输入数据库密码').fill('export-test')
+  await page.evaluate(() => (window.cancelExport = true))
+  await saveFile.click()
+  assert.ok(await saveFile.isEnabled())
+  await page.evaluate(() => {
+    window.cancelExport = false
+    window.failExport = true
+  })
+  await saveFile.click()
+  await el('dialog .error').waitFor()
+  await page.evaluate(() => (window.failExport = false))
+  await saveFile.click()
+  await el('dialog').waitFor({ state: 'detached' })
+  assert.deepEqual(await page.evaluate(() => window.exported), [
+    { name: 'Gmail', logins: ['mail1@example.com'] },
+  ])
+  assert.equal(await page.evaluate(() => window.emptyPassword), false)
+  await searchBox.fill('')
+  const expected = await el('.account small').allTextContents()
+  assert.equal(expected.length, 8)
+  assert.ok(await el('.directory .list').evaluate((list) => list.scrollHeight > list.clientHeight))
+  await exportButton.click()
+  assert.equal(await el('#export-password').inputValue(), '')
+  await el('.export-summary summary').click()
+  await shot('export')
+  await saveFile.click()
+  await click('使用空密码导出')
+  await el('dialog').waitFor({ state: 'detached' })
+  assert.deepEqual(await page.evaluate(() => window.exported), [{ name: 'Gmail', logins: expected }])
+  assert.equal(await page.evaluate(() => window.emptyPassword), true)
+  assert.equal(await page.evaluate(() => window.fieldCalls.length), readsBefore)
+  await searchBox.fill('mail1')
   await page.getByTitle('筛选账号').click()
   await combo('筛选方案').click()
   await option('待验证的邮箱').click()

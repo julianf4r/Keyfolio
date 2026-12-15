@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core'
 import {
   Layers,
   Bookmark,
+  Download,
   Mail,
   Globe2,
   Bell,
@@ -54,6 +55,7 @@ import Modal from './Modal.vue'
 import Editor from './Editor.vue'
 import StatusEditor from './StatusEditor.vue'
 import Filters from './Filters.vue'
+import ExportDialog from './ExportDialog.vue'
 import Detail from './Detail.vue'
 import StatusIcon from './StatusIcon.vue'
 import Avatar from './Avatar.vue'
@@ -148,9 +150,9 @@ const linked = computed(() =>
     detail.value?.kind === 'email' ? a.parent === detail.value.id : a.id === detail.value?.parent,
   ),
 )
-const modal = ref<'' | 'edit' | 'delete' | 'status' | 'filters' | 'settings' | 'generate' | 'recover'>(
-  '',
-)
+const modal = ref<
+  '' | 'edit' | 'delete' | 'status' | 'filters' | 'settings' | 'generate' | 'recover' | 'export'
+>('')
 const draft = ref<Account>()
 const statusTarget = ref<StatusTarget>(-1)
 const deleteLinkedCount = ref(0)
@@ -394,7 +396,16 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTa
       <div class="tools stack">
         <div class="row">
           <h1>{{ sectionName }}</h1>
-          <button v-if="!readOnly" class="primary end" @click="add()"><Plus />添加账号</button>
+          <button
+            class="icon end"
+            title="导出当前列表为 KDBX"
+            aria-label="导出当前列表为 KDBX"
+            :disabled="!results.length || busy"
+            @click="modal = 'export'"
+          >
+            <Download />
+          </button>
+          <button v-if="!readOnly" class="primary" @click="add()"><Plus />添加账号</button>
         </div>
         <div v-if="readOnly" class="recovery-notice" role="alert">
           <div class="row"><CircleAlert />只读 · {{ listing.damaged }} 条记录无法读取</div>
@@ -541,6 +552,7 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTa
     @close="close"
     @submit="commit"
   />
+  <ExportDialog v-if="modal === 'export'" :accounts="results" @close="close" />
   <Filters
     v-if="modal === 'filters'"
     :model="criteria"

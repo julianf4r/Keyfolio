@@ -43,3 +43,22 @@ export function serviceName(account: Pick<Summary, 'service' | 'name' | 'icon'>)
     account.service ?? (iconUrls.has(account.icon) ? account.icon : serviceIcon(account.name.trim()))
   )
 }
+
+type ExportGroup = { name: string; accounts: Pick<Summary, 'id' | 'revision'>[] }
+
+export function exportGroups(accounts: Summary[]) {
+  const groups = new Map<string, ExportGroup>()
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'zh-CN')
+  for (const account of [...accounts].sort(byName)) {
+    const service = serviceName(account) || '未设置'
+    const key = service.toLowerCase()
+    let group = groups.get(key)
+    if (!group) {
+      const name = services.find((s) => s.toLowerCase() === key) ?? service
+      group = { name, accounts: [] }
+      groups.set(key, group)
+    }
+    group.accounts.push({ id: account.id, revision: account.revision })
+  }
+  return [...groups.values()].sort(byName)
+}

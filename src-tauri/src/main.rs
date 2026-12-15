@@ -10,7 +10,7 @@ use account::{Detail, Edit, PrivateField};
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
-use vault::{filters::SavedFilter, Listing, Vault};
+use vault::{export::ExportGroup, filters::SavedFilter, Listing, Vault};
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -80,6 +80,34 @@ async fn enter(
 fn lock(state: State<Session>) -> Result<()> {
     *state.0.lock().map_err(|_| "锁定失败，请退出应用")? = None;
     Ok(())
+}
+
+#[tauri::command]
+async fn export_kdbx(
+    app: AppHandle,
+    state: State<'_, Session>,
+    groups: Vec<ExportGroup>,
+    password: String,
+) -> Result<bool> {
+    let password = Zeroizing::new(password);
+    let Some(file) = app
+        .dialog()
+        .file()
+        .add_filter("KeePass", &["kdbx"])
+        .set_file_name("Keyfolio.kdbx")
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let mut path = file.into_path().map_err(|_| "请选择本地文件")?;
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("kdbx"))
+    {
+        path.as_mut_os_string().push(".kdbx");
+    }
+    state.with(|vault| vault.export_kdbx(&path, &groups, &password))?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -170,6 +198,7 @@ fn main() {
             pick_file,
             enter,
             lock,
+            export_kdbx,
             save_as,
             recover_as,
             list,

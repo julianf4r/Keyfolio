@@ -38,6 +38,7 @@ interface Base {
   updated: string
 }
 export interface Summary extends Base {
+  revision: number
   hasTotp: boolean
   hasCodes: boolean
   hasPhone: boolean
@@ -61,7 +62,6 @@ export interface Account extends Summary, Partial<Record<EditableField, string>>
   hasPassword: boolean
   hasNotes: boolean
   statusChange?: { target?: FixedStatus; index: number | null; value: Status | null }
-  revision: number
 }
 export function blank(kind: Kind, parent?: Summary): Account {
   return {
