@@ -1,3 +1,5 @@
+import type { SavedFilter } from './conditions'
+
 export type Kind = 'email' | 'platform'
 export type Section = 'all' | Kind | 'due'
 export const fixedStatuses = ['loginStatus', 'distributionStatus'] as const
@@ -43,6 +45,7 @@ export interface Summary extends Base {
 }
 export interface Listing {
   items: Summary[]
+  filters: { items: SavedFilter[]; damaged: boolean }
   damaged: number
 }
 export type EditableField = 'password' | 'totp' | 'codes' | 'phone' | 'recovery' | 'notes'

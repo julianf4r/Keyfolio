@@ -10,7 +10,7 @@ use account::{Detail, Edit, PrivateField};
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
-use vault::{Listing, Vault};
+use vault::{filters::SavedFilter, Listing, Vault};
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -98,6 +98,16 @@ async fn list(state: State<'_, Session>) -> Result<Listing> {
 }
 
 #[tauri::command]
+async fn save_filter(state: State<'_, Session>, filter: SavedFilter) -> Result<SavedFilter> {
+    state.with(|v| v.save_filter(filter))
+}
+
+#[tauri::command]
+async fn delete_filter(state: State<'_, Session>, id: String, revision: u64) -> Result<()> {
+    state.with(|v| v.delete_filter(&id, revision))
+}
+
+#[tauri::command]
 async fn detail(state: State<'_, Session>, id: String) -> Result<Detail> {
     state.with(|v| Ok(v.get(&id)?.detail()))
 }
@@ -163,6 +173,8 @@ fn main() {
             save_as,
             recover_as,
             list,
+            save_filter,
+            delete_filter,
             detail,
             read_field,
             copy_field,

@@ -452,6 +452,41 @@ aside button.current:hover:not(:disabled) {
   font-variant-numeric: tabular-nums;
   opacity: 0.88;
 }
+.saved-filters {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 18px 0;
+  border-top: 1px solid var(--edge);
+}
+.saved-filters h3 {
+  padding: 16px 13px 7px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.saved-filters button {
+  padding-block: 8px;
+  font-size: 13px;
+}
+.saved-filters button svg {
+  width: 16px;
+  height: 16px;
+}
+.saved-filters p {
+  margin: 6px 13px;
+}
+@media (max-height: 680px) {
+  .saved-filters {
+    margin: 9px 0;
+  }
+  .saved-filters h3 {
+    padding-block: 9px 5px;
+  }
+  .saved-filters button {
+    padding-block: 6px;
+  }
+}
 .side-bottom {
   margin-top: auto;
 }
@@ -1408,7 +1443,15 @@ label.btn {
 dialog.wide {
   width: min(754px, 94vw);
 }
-.conditions .group-mode {
+.filter-delete {
+  overflow-wrap: anywhere;
+}
+.preset-choice {
+  width: 245px;
+}
+.filter-toolbar {
+  flex-shrink: 0;
+  flex-wrap: wrap;
   padding: 12px 24px;
   color: var(--secondary);
   font-size: 13px;

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Plus, Trash2, X, Layers } from '@lucide/vue'
+import { Plus, Trash2, X, Layers, Bookmark, BookmarkPlus } from '@lucide/vue'
 import Modal from './Modal.vue'
+import FilterDialog from './FilterDialog.vue'
 import Choice from './Choice.vue'
 import DatePicker from './DatePicker.vue'
 import { clone, statusOptions, type Summary } from './model'
@@ -21,19 +22,49 @@ import {
   type Group,
   type PlatformLinks,
   type Rule,
+  type SavedFilter,
+  sameConditions,
 } from './conditions'
 
 const props = defineProps<{
   model: Conditions
+  saved: SavedFilter[]
+  selectedId?: string
+  readOnly: boolean
   candidates: Summary[]
   today: string
   names: string[]
   services: string[]
   platforms: PlatformLinks
 }>()
-const emit = defineEmits<{ close: []; apply: [value: Conditions] }>()
+const emit = defineEmits<{
+  close: []
+  apply: [value: Conditions, id?: string]
+  saved: [item: SavedFilter]
+  deleted: [id: string]
+}>()
 const draft = ref(clone(props.model))
 const body = ref<HTMLElement>()
+const action = ref<'create' | 'update' | 'delete'>()
+const selectedId = ref(props.selectedId ?? '')
+const selected = computed(() => props.saved.find((item) => item.id === selectedId.value))
+const modified = computed(
+  () => selected.value && !sameConditions(selected.value.conditions, draft.value),
+)
+const options = computed(() => props.saved.map((item) => [item.id, item.name] as const))
+function load(id: string) {
+  selectedId.value = id
+  draft.value = selected.value ? clone(selected.value.conditions) : emptyConditions()
+  if (body.value) body.value.scrollTop = 0
+}
+function savedItem(item: SavedFilter) {
+  emit('saved', item)
+  selectedId.value = item.id
+}
+function deletedItem(id: string) {
+  emit('deleted', id)
+  selectedId.value = ''
+}
 const modes = [
   ['all', '全部满足'],
   ['any', '任一满足'],
@@ -78,6 +109,7 @@ function values(r: Rule): Options {
   return [...options, [r.value, r.value.slice(1)]]
 }
 const ready = computed(() => draft.value.groups.every((g) => g.rules.every(complete)))
+const canSave = computed(() => ready.value && draft.value.groups.length > 0)
 const count = computed(
   () => props.candidates.filter((a) => matches(a, draft.value, props.today, props.platforms)).length,
 )
@@ -110,20 +142,50 @@ function remove(index: number, row?: number) {
 </script>
 <template>
   <Modal title="筛选账号" wide @close="emit('close')">
-    <form class="modal-form conditions" @submit.prevent="ready && emit('apply', draft)">
-      <div v-if="draft.groups.length > 1" class="row group-mode">
-        <Layers />条件组之间
-        <div class="segmented" role="group" aria-label="组间关系">
-          <button
-            v-for="[mode, text] in modes"
-            :key="mode"
-            type="button"
-            :aria-pressed="draft.mode === mode"
-            :class="{ active: draft.mode === mode }"
-            @click="draft.mode = mode"
+    <form
+      class="modal-form conditions"
+      @submit.prevent="ready && emit('apply', draft, modified ? undefined : selectedId)"
+    >
+      <div v-if="saved.length || draft.groups.length > 1" class="row filter-toolbar">
+        <template v-if="saved.length">
+          <Choice
+            class="preset-choice"
+            label="筛选方案"
+            :model-value="modified ? '' : selectedId"
+            :options="options"
+            :placeholder="modified ? selected?.name + '（已修改）' : '选择筛选方案'"
+            @update:model-value="load"
           >
-            {{ text }}
-          </button>
+            <Bookmark />
+          </Choice>
+          <template v-if="selected && !readOnly">
+            <button type="button" class="link" :disabled="!canSave" @click="action = 'update'">
+              更新方案
+            </button>
+            <button
+              type="button"
+              class="icon danger-text"
+              title="删除筛选方案"
+              @click="action = 'delete'"
+            >
+              <Trash2 />
+            </button>
+          </template>
+        </template>
+        <div v-if="draft.groups.length > 1" class="row group-mode" :class="{ end: saved.length }">
+          <Layers />条件组之间
+          <div class="segmented" role="group" aria-label="组间关系">
+            <button
+              v-for="[mode, text] in modes"
+              :key="mode"
+              type="button"
+              :aria-pressed="draft.mode === mode"
+              :class="{ active: draft.mode === mode }"
+              @click="draft.mode = mode"
+            >
+              {{ text }}
+            </button>
+          </div>
         </div>
       </div>
       <div ref="body" class="scroll filter-fields">
@@ -215,7 +277,16 @@ function remove(index: number, row?: number) {
       </div>
       <footer>
         <button type="button" class="add-group" @click="add()"><Plus />添加条件组</button>
-        <button type="button" class="subtle" @click="draft = emptyConditions()">重置</button>
+        <button type="button" class="subtle" @click="load('')">重置</button>
+        <button
+          v-if="!readOnly"
+          type="button"
+          class="link"
+          :disabled="!canSave"
+          @click="action = 'create'"
+        >
+          <BookmarkPlus />{{ selected ? '另存为' : '保存方案' }}
+        </button>
         <small class="end" role="status">{{
           ready ? '匹配 ' + count + ' 个账号' : '请补全筛选条件'
         }}</small>
@@ -224,4 +295,14 @@ function remove(index: number, row?: number) {
       </footer>
     </form>
   </Modal>
+  <FilterDialog
+    v-if="action"
+    :action="action"
+    :item="selected"
+    :conditions="draft"
+    :saved="saved"
+    @close="action = undefined"
+    @saved="savedItem"
+    @deleted="deletedItem"
+  />
 </template>

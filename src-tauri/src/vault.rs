@@ -1,3 +1,5 @@
+pub mod filters;
+
 use crate::{
     account::{Account, Edit, Summary},
     crypto::{self, Key},
@@ -27,6 +29,7 @@ const READ_ONLY: &str = "账号库处于只读模式，请先将可读账号恢�
 pub struct Listing {
     pub items: Vec<Summary>,
     pub damaged: usize,
+    pub filters: filters::FilterList,
 }
 
 pub struct Vault {
@@ -190,6 +193,7 @@ impl Vault {
             if skipped != damaged {
                 return Err(READ);
             }
+            filters::recover(&source, &tx, &self.key)?;
             tx.commit().map_err(|_| WRITE)?;
         }
         source.commit().map_err(|_| READ)?;
@@ -303,7 +307,11 @@ fn read_listing(db: &Connection, key: &Key) -> Result<Listing> {
         items.push(a.summary());
         Ok(())
     })?;
-    Ok(Listing { items, damaged })
+    Ok(Listing {
+        items,
+        damaged,
+        filters: filters::list(db, key),
+    })
 }
 
 // Only isolate invalid records. SQL, cursor and destination errors must abort the operation.

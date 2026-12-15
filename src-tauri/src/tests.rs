@@ -137,6 +137,7 @@ fn isolated_damage_preserves_other_accounts() {
     linked.parent = first.clone();
     let linked = v.save(linked).unwrap();
     let before = v.get(&last).unwrap();
+    let filter = v.save_filter(sample_filter("recover me")).unwrap();
     drop(v);
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute(
@@ -154,6 +155,8 @@ fn isolated_damage_preserves_other_accounts() {
     assert!(v.get(&first).is_ok());
     assert_eq!(v.get(&last).unwrap().parent, broken);
     assert!(v.save(example("platform")).is_err());
+    assert!(v.save_filter(sample_filter("blocked")).is_err());
+    assert!(v.delete_filter(&filter.id, filter.revision).is_err());
     assert!(v.save(v.get(&first).unwrap()).is_err());
     assert!(v.delete(&last, 1, 0).is_err());
     let target = dir.path().join("recovered.db");
@@ -162,6 +165,7 @@ fn isolated_damage_preserves_other_accounts() {
     assert!(!target.exists());
     assert!(v.delete(&last, 1, 0).is_err());
     let list = v.recover_as(&target).unwrap();
+    assert_eq!(list.filters.items[0].conditions, filter.conditions);
     assert_eq!(list.damaged, 0);
     assert_eq!(list.items.len(), 3);
     assert!(v.get(&broken).is_err());
@@ -538,4 +542,91 @@ fn service_type_is_optional_on_old_records_and_survives_unrelated_edits() {
         .unwrap();
     assert_eq!(detail(&vault)["service"], "");
     assert_eq!(vault.get(&id).unwrap().password, "example-private-pass");
+}
+
+fn sample_filter(name: &str) -> SavedFilter {
+    SavedFilter {
+        id: String::new(),
+        revision: 0,
+        name: name.into(),
+        conditions: serde_json::json!({
+            "mode": "all",
+            "groups": [
+                {"mode": "any", "rules": [
+                    {"field": "login", "op": "keyword", "value": "secret-filter-login"},
+                    {"field": "platform", "op": "lacks", "value": "+Facebook"}
+                ]},
+                {"mode": "all", "rules": [
+                    {"field": "status", "op": "has", "value": "+待处理", "expiry": "due"}
+                ]}
+            ]
+        }),
+    }
+}
+
+#[test]
+fn filters_are_lazy_encrypted_and_versioned() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("legacy.db");
+    let mut v = Vault::create(&path, PASSWORD).unwrap();
+    let id = v.save(example("email")).unwrap();
+    drop(v);
+    let before = fs::read(&path).unwrap();
+    let mut v = Vault::unlock(&path, PASSWORD).unwrap();
+    assert!(v.list().unwrap().filters.items.is_empty());
+    assert!(v.save_filter(sample_filter(" ")).is_err());
+    let mut empty = sample_filter("empty");
+    empty.conditions["groups"] = serde_json::json!([]);
+    assert!(v.save_filter(empty).is_err());
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let original = v.save_filter(sample_filter("  Private Filter  ")).unwrap();
+    assert_eq!(original.name, "Private Filter");
+    assert!(v.save_filter(sample_filter("private filter")).is_err());
+    for secret in ["Private Filter", "secret-filter-login", "Facebook"] {
+        assert!(!String::from_utf8_lossy(&fs::read(&path).unwrap()).contains(secret));
+    }
+    let copy = dir.path().join("copy.db");
+    v.save_as(&copy).unwrap();
+    let mut edit = v.list().unwrap().filters.items.remove(0);
+    assert_eq!(edit.conditions, original.conditions);
+    edit.name = "Updated".into();
+    edit.conditions["mode"] = "any".into();
+    let saved = v.save_filter(edit).unwrap();
+    assert_eq!(saved.revision, 2);
+    assert!(v.delete_filter(&original.id, original.revision).is_err());
+    assert!(v.save_filter(original).is_err());
+    drop(v);
+    let mut v = Vault::unlock(&copy, PASSWORD).unwrap();
+    let item = v.list().unwrap().filters.items.remove(0);
+    assert_eq!(item.name, "Updated");
+    assert_eq!(item.conditions, saved.conditions);
+    v.delete_filter(&item.id, item.revision).unwrap();
+    assert!(v.save_filter(item).is_err());
+    assert!(v.list().unwrap().filters.items.is_empty());
+    assert_eq!(v.get(&id).unwrap().revision, 1);
+    let mut source = Vault::unlock(&path, PASSWORD).unwrap();
+    assert_eq!(
+        source.list().unwrap().filters.items[0].name,
+        "Private Filter"
+    );
+}
+
+#[test]
+fn damaged_filter_is_isolated_from_accounts_and_other_filters() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("filters.db");
+    let mut v = Vault::create(&path, PASSWORD).unwrap();
+    v.save(example("email")).unwrap();
+    let first = v.save_filter(sample_filter("first")).unwrap();
+    let second = v.save_filter(sample_filter("second")).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute("UPDATE saved_filters SET payload=(SELECT payload FROM saved_filters WHERE id=?1) WHERE id=?2", [&first.id, &second.id]).unwrap();
+    let list = v.list().unwrap();
+    assert_eq!(list.damaged, 0);
+    assert_eq!(list.items.len(), 1);
+    assert!(list.filters.damaged);
+    assert_eq!(list.filters.items.len(), 1);
+    assert_eq!(list.filters.items[0].name, "first");
+    assert!(v.delete_filter(&second.id, second.revision).is_err());
+    v.save(example("email")).unwrap();
 }

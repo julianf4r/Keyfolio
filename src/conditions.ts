@@ -31,6 +31,38 @@ export type Rule = {
 }
 export type Group = { mode: Mode; rules: Rule[] }
 export type Conditions = { mode: Mode; groups: Group[] }
+export type SavedFilter = { id: string; revision: number; name: string; conditions: Conditions }
+
+// Object key order can change after a round trip through SQLite and Tauri.
+export function sameConditions(a: Conditions, b: Conditions) {
+  const keys = ['mode', 'groups', 'rules', 'field', 'op', 'value', 'expiry', 'end']
+  return JSON.stringify(a, keys) === JSON.stringify(b, keys)
+}
+
+export function usableFilter({ conditions }: SavedFilter) {
+  const mode = (m: Mode) => m === 'all' || m === 'any'
+  return (
+    mode(conditions?.mode) &&
+    Array.isArray(conditions.groups) &&
+    conditions.groups.length > 0 &&
+    conditions.groups.every(
+      (g) =>
+        mode(g?.mode) &&
+        Array.isArray(g.rules) &&
+        g.rules.length > 0 &&
+        g.rules.every(
+          (r) =>
+            typeof r?.field === 'string' &&
+            Object.hasOwn(fields, r.field) &&
+            operators(r.field).some(([op]) => op === r.op) &&
+            typeof r.value === 'string' &&
+            (r.end === undefined || typeof r.end === 'string') &&
+            (r.expiry === undefined || ['', 'due', 'future', 'none'].includes(r.expiry)) &&
+            complete(r),
+        ),
+    )
+  )
+}
 export const emptyConditions = (): Conditions => ({ mode: 'all', groups: [] })
 export const ruleCount = (f: Conditions) => f.groups.reduce((n, g) => n + g.rules.length, 0)
 export const isDate = (field: Field) => field === 'created' || field === 'updated'

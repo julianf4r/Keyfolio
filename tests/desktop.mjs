@@ -25,6 +25,8 @@ try {
   })
   await page.addInitScript(() => {
     let items = []
+    let saved = []
+    const filterList = () => ({ items: structuredClone(saved), damaged: false })
     window.fieldCalls = []
     window.copyCount = 0
     const statusSummary = ({ note, ...s }) => ({ ...s, hasNote: !!note.trim() })
@@ -47,16 +49,27 @@ try {
             return ['/test/Keyfolio.sqlite3', false]
           case 'enter':
             if (window.rejectPassword) throw '主密码不正确'
-            return { items: summary(), damaged: window.damaged ?? 0 }
+            return { items: summary(), filters: filterList(), damaged: window.damaged ?? 0 }
           case 'list':
             if (window.failList) throw '列表读取失败'
-            return { items: summary(), damaged: window.damaged ?? 0 }
+            return { items: summary(), filters: filterList(), damaged: window.damaged ?? 0 }
           case 'pick_file':
             return '/test/recovered.sqlite3'
           case 'recover_as':
             if (window.failRecovery) throw '无法创建文件'
             window.damaged = 0
-            return { items: summary(), damaged: 0 }
+            return { items: summary(), filters: filterList(), damaged: 0 }
+          case 'save_filter': {
+            if (window.failFilter) throw '保存失败'
+            const filter = JSON.parse(JSON.stringify(args.filter))
+            filter.id ||= crypto.randomUUID()
+            filter.revision++
+            saved = [...saved.filter((f) => f.id !== filter.id), filter]
+            return structuredClone(filter)
+          }
+          case 'delete_filter':
+            saved = saved.filter((item) => item.id !== args.id)
+            return
           case 'save': {
             const now = new Date().toISOString()
             const old = items.find((i) => i.id === a.id)
@@ -482,6 +495,20 @@ try {
   await page.getByPlaceholder('输入关键词').fill('验证')
   assert.equal(await preview.innerText(), '匹配 1 个账号')
   await shot('grouped-filter')
+  const nameInput = page.getByLabel('方案名称')
+  const savedFilters = el('.saved-filters button')
+  await click('保存方案')
+  await nameInput.fill('  待验证的邮箱  ')
+  await page.evaluate(() => (window.failFilter = true))
+  await click('保存')
+  await page.getByText('保存失败', { exact: true }).waitFor()
+  assert.equal(await savedFilters.count(), 0)
+  await page.evaluate(() => (window.failFilter = false))
+  await click('保存')
+  await el('dialog.small').waitFor({ state: 'detached' })
+  assert.equal(await combo('筛选方案').innerText(), '待验证的邮箱')
+  assert.equal(await el('.filter span').count(), 0)
+  await shot('filter-saved')
   await page.emulateMedia({ colorScheme: 'light' })
   await el('html[data-theme=light]').waitFor({ state: 'attached' })
   await shot('grouped-light')
@@ -586,6 +613,79 @@ try {
   await click('锁定账号库')
   await el('.gate').waitFor()
   assert.equal(await el('.detail').count(), 0)
+
+  // Unlock, then apply the saved conditions within the current search, section and sort.
+  assert.equal(await savedFilters.count(), 0)
+  await page.getByPlaceholder('主密码', { exact: true }).fill('demo-pass')
+  await click('解锁')
+  await el('nav button').nth(1).click()
+  await searchBox.fill('mail1')
+  await combo('排序').click()
+  await option('名称排序').click()
+  await savedFilters.getByText('待验证的邮箱').click()
+  assert.equal(await el('.account').count(), 0)
+  assert.equal(await el('.directory h1').innerText(), '邮箱账号')
+  assert.equal(await searchBox.inputValue(), 'mail1')
+  assert.equal(await combo('排序').innerText(), '名称排序')
+  await page.getByTitle('筛选账号').click()
+  assert.equal(await groups.count(), 2)
+  assert.equal(await rules.count(), 3)
+  assert.equal(await page.getByPlaceholder('输入关键词').inputValue(), '验证')
+  assert.equal(await preview.innerText(), '匹配 0 个账号')
+  await groups.last().getByTitle('删除条件组').click()
+  assert.equal(await preview.innerText(), '匹配 1 个账号')
+  await click('另存为')
+  await nameInput.fill('待验证的邮箱')
+  await page.getByText('已有同名筛选方案').waitFor()
+  assert.ok(await el('dialog.small .primary').isDisabled())
+  await nameInput.fill('常用邮箱')
+  await click('保存')
+  await click('应用筛选')
+  assert.equal(await savedFilters.count(), 2)
+  assert.deepEqual(await el('.account small').allTextContents(), ['mail1@example.com'])
+  assert.ok(
+    await el('.saved-filters .scroll').evaluate((node) => node.scrollHeight <= node.clientHeight),
+  )
+  await shot('saved-sidebar')
+  await page.getByTitle('筛选账号').click()
+  await combo('筛选方案').click()
+  await option('待验证的邮箱').click()
+  assert.equal(await groups.count(), 2)
+  await groups.last().getByTitle('删除条件组').click()
+  assert.match(await combo('筛选方案').innerText(), /已修改/)
+  await combo('筛选方案').click()
+  await option('待验证的邮箱').click()
+  assert.equal(await groups.count(), 2)
+  await groups.last().getByTitle('删除条件组').click()
+  await click('更新方案')
+  await nameInput.fill('工作邮箱')
+  await click('确认更新')
+  await click('取消')
+  await savedFilters.getByText('工作邮箱').click()
+  assert.equal(await el('.account').count(), 1)
+  await page.getByTitle('筛选账号').click()
+  await page.getByTitle('删除筛选方案').click()
+  await el('dialog.small').getByText('取消').click()
+  assert.equal(await savedFilters.count(), 2)
+  await page.getByTitle('删除筛选方案').click()
+  await click('确认删除')
+  await click('取消')
+  assert.equal(await savedFilters.count(), 1)
+  assert.equal(await el('.filter span').innerText(), '2')
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('常用邮箱')), false)
+  await click('锁定账号库')
+  await el('.gate').waitFor()
+  await page.evaluate(() => (window.damaged = 1))
+  await page.getByPlaceholder('主密码', { exact: true }).fill('demo-pass')
+  await click('解锁')
+  await savedFilters.getByText('常用邮箱').click()
+  await page.getByTitle('筛选账号').click()
+  assert.equal(await page.getByTitle('删除筛选方案').count(), 0)
+  assert.equal(await page.getByText('更新方案').count(), 0)
+  assert.equal(await page.getByText('另存为').count(), 0)
+  await click('取消')
+  await click('锁定账号库')
+  await el('.gate').waitFor()
 
   // Keep the original action target when the future-status filter changes at midnight.
   const setDay = async (day) => {

@@ -5,6 +5,8 @@ import {
   matches,
   platformLinks,
   ruleCount,
+  sameConditions,
+  usableFilter,
   emptyConditions,
   named,
   type Field,
@@ -40,6 +42,26 @@ function all(...rules: Rule[]): Conditions {
 function rule(field: Field, value: string, op = 'is'): Rule {
   return { field, value, op }
 }
+test('已保存的方案按内容比较，跳过不完整或不支持的条件组', () => {
+  const r = rule('status', named('待处理'), 'has')
+  const original = all({ ...r, expiry: 'due' })
+  const saved = { id: 'saved', revision: 1, name: '提醒', conditions: original }
+  expect(usableFilter(saved)).toBe(true)
+  expect(sameConditions(original, all({ expiry: 'due', ...r }))).toBe(true)
+  expect(sameConditions(original, all({ ...r, expiry: 'future' }))).toBe(false)
+  expect(sameConditions(original, { ...original, mode: 'any' })).toBe(false)
+  for (const conditions of [
+    emptyConditions(),
+    all(),
+    all(rule('service', '')),
+    all(rule('status', '*', 'unknown')),
+    all(rule('unknown' as Field, 'yes')),
+    all(rule('created', '2025-02-29')),
+    all({ ...r, expiry: 'unknown' }),
+  ]) {
+    expect(usableFilter({ ...saved, conditions })).toBe(false)
+  }
+})
 test('完整状态名和期限匹配同一条记录，排除条件对整组状态取反', () => {
   const status = { ...rule('status', named('停用'), 'has'), expiry: 'due' }
   expect(matches(account, all(status), today)).toBe(false)

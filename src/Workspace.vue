@@ -4,6 +4,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import {
   Layers,
+  Bookmark,
   Mail,
   Globe2,
   Bell,
@@ -37,7 +38,16 @@ import {
   type Summary,
   type Account,
 } from './model'
-import { emptyConditions, matches, platformLinks, ruleCount, type Conditions } from './conditions'
+import {
+  emptyConditions,
+  matches,
+  platformLinks,
+  ruleCount,
+  sameConditions,
+  usableFilter,
+  type SavedFilter,
+  type Conditions,
+} from './conditions'
 import { serviceName } from './services'
 import { pick, theme, notify, copy, message } from './ui'
 import Modal from './Modal.vue'
@@ -82,6 +92,24 @@ const search = ref<HTMLInputElement>()
 const serviceNames = computed(() => [...new Set(items.value.map(serviceName).filter(Boolean))].sort())
 const platforms = computed(() => platformLinks(groups.value.platform))
 const criteria = ref(emptyConditions())
+const saved = computed(() => listing.value.filters.items.filter(usableFilter))
+const filterDamage = computed(
+  () => listing.value.filters.damaged || saved.value.length !== listing.value.filters.items.length,
+)
+const appliedId = ref('')
+const activeFilter = computed(() =>
+  saved.value.find((f) => f.id === appliedId.value && sameConditions(f.conditions, criteria.value)),
+)
+function storeFilter(filter: SavedFilter) {
+  const list = listing.value.filters.items
+  const index = list.findIndex((f) => f.id === filter.id)
+  if (index < 0) list.push(filter)
+  else list[index] = filter
+}
+function removeFilter(id: string) {
+  listing.value.filters.items = listing.value.filters.items.filter((item) => item.id !== id)
+  if (appliedId.value === id) appliedId.value = ''
+}
 const activeCount = computed(() => ruleCount(criteria.value))
 const sort = ref('updated')
 const candidates = computed(() => {
@@ -140,6 +168,7 @@ function close() {
 function reset() {
   query.value = ''
   criteria.value = emptyConditions()
+  appliedId.value = ''
 }
 function navigate(id: Section) {
   reset()
@@ -178,7 +207,8 @@ function add(parent?: Summary) {
   draft.value = blank(parent || section.value === 'platform' ? 'platform' : 'email', parent)
   modal.value = 'edit'
 }
-function apply(f: Conditions) {
+function apply(f: Conditions, id = '') {
+  appliedId.value = id
   criteria.value = f
   close()
 }
@@ -245,7 +275,7 @@ async function commit(account?: Account) {
   ++request
   detail.value = undefined
   loadError.value = ''
-  listing.value = { items: [], damaged: 0 }
+  listing.value = { items: [], damaged: 0, filters: listing.value.filters }
   await reload(id, position)
 }
 async function lock() {
@@ -337,6 +367,23 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTa
           >
         </button>
       </nav>
+      <section v-if="saved.length || filterDamage" class="saved-filters" aria-label="已保存的筛选">
+        <h3>已保存的筛选</h3>
+        <div class="scroll">
+          <button
+            v-for="item in saved"
+            :key="item.id"
+            :title="item.name"
+            :class="{ current: activeFilter?.id === item.id }"
+            :aria-pressed="activeFilter?.id === item.id"
+            :disabled="!!pendingRefresh"
+            @click="apply(item.conditions, item.id)"
+          >
+            <Bookmark /><span class="truncate">{{ item.name }}</span>
+          </button>
+          <p v-if="filterDamage" class="error">部分筛选方案无法读取</p>
+        </div>
+      </section>
       <div class="side-bottom">
         <button @click="modal = 'generate'"><Dices />密码生成器</button>
         <button :disabled="!!pendingRefresh" @click="modal = 'settings'"><Settings2 />设置</button>
@@ -378,7 +425,7 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTa
         </div>
         <div class="row result-info">
           <small>{{ results.length }} 个账号</small>
-          <button class="link" v-if="activeCount" @click="criteria = emptyConditions()">清除筛选</button>
+          <button class="link" v-if="activeCount" @click="apply(emptyConditions())">清除筛选</button>
           <Choice
             class="end"
             label="排序"
@@ -497,6 +544,11 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTa
   <Filters
     v-if="modal === 'filters'"
     :model="criteria"
+    :saved="saved"
+    :selected-id="activeFilter?.id"
+    :read-only="readOnly"
+    @saved="storeFilter"
+    @deleted="removeFilter"
     :candidates="candidates"
     :today="today"
     :services="serviceNames"
