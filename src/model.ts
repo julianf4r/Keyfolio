@@ -1,8 +1,26 @@
 export type Kind = 'email' | 'platform'
 export type Section = 'all' | Kind | 'due'
+export const fixedStatuses = ['loginStatus', 'distributionStatus'] as const
+export type FixedStatus = (typeof fixedStatuses)[number]
+export type StatusTarget = number | FixedStatus
+export const statusConfig = {
+  loginStatus: {
+    label: '登录状态',
+    noteField: 'loginStatusNote',
+    values: ['正常登录', '无法登录', '已注销'],
+  },
+  distributionStatus: {
+    label: '分发状态',
+    noteField: 'distributionStatusNote',
+    values: ['可分发', '自用', '不可用', '等待处理', '放弃', '已转交'],
+  },
+} as const
+export function statusOptions(kind: FixedStatus) {
+  return statusConfig[kind].values.map((name) => [name, name] as const)
+}
 type StatusInfo = { name: string; changed: string; expires: string }
 export type Status = StatusInfo & { note: string }
-type StatusSummary = StatusInfo & { hasNote: boolean }
+export type StatusSummary = StatusInfo & { hasNote: boolean }
 interface Base {
   id: string
   name: string
@@ -11,6 +29,8 @@ interface Base {
   icon: string
   parent: string
   statuses: StatusSummary[]
+  loginStatus: StatusSummary | null
+  distributionStatus: StatusSummary | null
   created: string
   updated: string
 }
@@ -25,11 +45,18 @@ export interface Listing {
   damaged: number
 }
 export type EditableField = 'password' | 'totp' | 'codes' | 'phone' | 'recovery' | 'notes'
-export type PrivateField = EditableField | { code: number } | { statusNote: number }
+export type PrivateField =
+  | EditableField
+  | { code: number }
+  | { statusNote: number }
+  | (typeof statusConfig)[FixedStatus]['noteField']
+export function statusNoteField(target: StatusTarget): PrivateField {
+  return typeof target === 'number' ? { statusNote: target } : statusConfig[target].noteField
+}
 export interface Account extends Summary, Partial<Record<EditableField, string>> {
   hasPassword: boolean
   hasNotes: boolean
-  statusChange?: { index: number | null; value: Status | null }
+  statusChange?: { target?: FixedStatus; index: number | null; value: Status | null }
   revision: number
 }
 export function blank(kind: Kind, parent?: Summary): Account {
@@ -50,6 +77,8 @@ export function blank(kind: Kind, parent?: Summary): Account {
     updated: '',
     revision: 0,
     statuses: [],
+    loginStatus: null,
+    distributionStatus: null,
   }
 }
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
@@ -62,11 +91,27 @@ export function dateTime(value: string) {
   return day(d) + ' ' + d.toTimeString().slice(0, 5)
 }
 export const due = (s: StatusInfo, today: string) => !!s.expires && s.expires <= today
-export const overdue = (a: Base, today: string) => a.statuses.some((s) => due(s, today))
+export const overdue = (a: Base, today: string) =>
+  (a.distributionStatus?.name === '等待处理' && due(a.distributionStatus, today)) ||
+  a.statuses.some((s) => due(s, today))
 export function filters() {
-  return { status: '', parent: '', otp: '', recovery: '', codes: '', since: '', until: '', expires: '' }
+  return {
+    loginStatus: '',
+    distributionStatus: '',
+    status: '',
+    parent: '',
+    otp: '',
+    recovery: '',
+    codes: '',
+    since: '',
+    until: '',
+    expires: '',
+  }
 }
 export function matches(a: Summary, f: ReturnType<typeof filters>, today: string) {
+  for (const kind of fixedStatuses) {
+    if (f[kind] && f[kind] !== (a[kind]?.name ?? '-')) return false
+  }
   if (f.parent && (a.kind !== 'platform' || (f.parent === 'none' ? a.parent : a.parent !== f.parent)))
     return false
   if (f.status === '-' && a.statuses.length) return false

@@ -3,18 +3,32 @@ import Choice from './Choice.vue'
 import DatePicker from './DatePicker.vue'
 import { computed, onMounted, ref } from 'vue'
 import { Trash2 } from '@lucide/vue'
-import { clone, day, type Account, type Status } from './model'
+import {
+  clone,
+  day,
+  statusConfig,
+  statusOptions,
+  statusNoteField,
+  type Account,
+  type Status,
+  type StatusTarget,
+} from './model'
 import Modal from './Modal.vue'
 import { readField } from './ui'
 const props = defineProps<{
   account: Account
-  index: number
+  target: StatusTarget
   names: string[]
   busy: boolean
   error: string
 }>()
 const emit = defineEmits<{ close: []; submit: [value: Account] }>()
-const current = props.account.statuses[props.index]
+const kind = typeof props.target === 'string' ? props.target : undefined
+const current =
+  typeof props.target === 'number' ? props.account.statuses[props.target] : props.account[props.target]
+const label = kind ? statusConfig[kind].label : '状态'
+const options = kind ? statusOptions(kind) : []
+const title = kind ? (current ? '编辑' : '设置') + label : current ? '编辑状态' : '添加状态'
 const original: Status = {
   name: current?.name ?? '',
   note: '',
@@ -22,13 +36,21 @@ const original: Status = {
   expires: current?.expires ?? '',
 }
 const entry = ref(clone(original))
-const loading = ref(props.index >= 0)
+const allowExpiry = computed(
+  () => !kind || (kind === 'distributionStatus' && entry.value.name === '等待处理'),
+)
+function changeValue(name: string) {
+  if (entry.value.name === name) return
+  entry.value.name = name
+  if (current) entry.value.changed = name === original.name ? original.changed : day()
+}
+const loading = ref(!!current)
 const loadError = ref('')
 async function loadNote() {
   loading.value = true
   loadError.value = ''
   try {
-    original.note = entry.value.note = await readField(props.account, { statusNote: props.index })
+    original.note = entry.value.note = await readField(props.account, statusNoteField(props.target))
   } catch (e) {
     loadError.value = String(e)
   } finally {
@@ -36,20 +58,27 @@ async function loadNote() {
   }
 }
 onMounted(() => {
-  if (props.index >= 0) loadNote()
+  if (current) loadNote()
 })
 const dirty = computed(() =>
   (['name', 'note', 'changed', 'expires'] as const).some((key) => entry.value[key] !== original[key]),
 )
 const names = computed(() => props.names.map((name) => [name, name] as const))
 const removing = ref(false)
+const canSave = computed(
+  () =>
+    !props.busy && !loading.value && !loadError.value && (removing.value || !!entry.value.name.trim()),
+)
 function save() {
-  if (props.busy || loading.value || loadError.value) return
+  if (!canSave.value) return
   emit('submit', {
     ...props.account,
     statusChange: {
-      index: props.index < 0 ? null : props.index,
-      value: removing.value ? null : entry.value,
+      target: kind,
+      index: typeof props.target === 'number' && props.target >= 0 ? props.target : null,
+      value: removing.value
+        ? null
+        : { ...entry.value, expires: allowExpiry.value ? entry.value.expires : '' },
     },
   })
 }
@@ -59,7 +88,7 @@ function save() {
     v-slot="{ requestClose }"
     small
     :dirty="dirty"
-    :title="removing ? '移除状态' : index < 0 ? '添加状态' : '编辑状态'"
+    :title="removing ? '移除' + label : title"
     :busy="busy"
     @close="$emit('close')"
   >
@@ -69,9 +98,20 @@ function save() {
         <button type="button" @click="loadNote">重试</button>
       </div>
       <fieldset v-else class="scroll stack" :disabled="busy || loading">
-        <p v-if="removing">确定移除「{{ account.statuses[index].name }}」及其备注？</p>
+        <p v-if="removing">确定移除「{{ current?.name }}」及其备注？</p>
         <template v-else>
-          <label
+          <label v-if="kind"
+            >{{ label }}
+            <Choice
+              :label="label"
+              :model-value="entry.name"
+              :options="options"
+              @update:model-value="changeValue"
+            >
+              <span v-if="!entry.name" class="muted">请选择{{ label }}</span>
+            </Choice>
+          </label>
+          <label v-else
             >状态名称<Choice
               label="状态名称"
               editable
@@ -80,11 +120,11 @@ function save() {
               placeholder="如 待验证、临时受限"
           /></label>
           <label>状态备注<textarea rows="3" v-model="entry.note"></textarea></label>
-          <div class="two">
+          <div :class="{ two: allowExpiry }">
             <label
               >更改日期<DatePicker label="更改日期" required v-model="entry.changed" :max="day()"
             /></label>
-            <label
+            <label v-if="allowExpiry"
               >到期日期（可选）<DatePicker label="到期日期" v-model="entry.expires" :min="entry.changed"
             /></label>
           </div>
@@ -95,7 +135,7 @@ function save() {
         <button
           class="danger-text"
           type="button"
-          v-if="index >= 0 && !removing && !loadError && !loading"
+          v-if="current && !removing && !loadError && !loading"
           :disabled="busy"
           @click="removing = true"
         >
@@ -109,7 +149,7 @@ function save() {
         >
           取消
         </button>
-        <button :class="removing ? 'danger' : 'primary'" :disabled="busy || loading || !!loadError">
+        <button :class="removing ? 'danger' : 'primary'" :disabled="!canSave">
           {{ removing ? '确认移除' : '保存状态' }}
         </button>
       </footer>

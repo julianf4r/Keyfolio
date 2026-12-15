@@ -524,12 +524,50 @@ aside button.current:hover:not(:disabled) {
   background: var(--tint);
   border-color: var(--mark);
 }
-.account.selected strong,
-.account.selected > svg {
+.account.selected strong {
   color: var(--accent);
 }
-.totp-mark {
+.account-indicators {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 10px;
+}
+.status-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--secondary);
+}
+.status-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.tone-muted {
   color: var(--muted);
+}
+.tone-unset {
+  color: var(--muted);
+  opacity: 0.65;
+}
+.tone-success {
+  color: var(--accent);
+}
+.tone-danger {
+  color: var(--danger);
+}
+.tone-pending {
+  color: var(--warn);
+}
+.tone-blue {
+  color: #2365ad;
+}
+.tone-violet {
+  color: #8051af;
+}
+:root[data-theme='dark'] .tone-blue {
+  color: #7cbcff;
+}
+:root[data-theme='dark'] .tone-violet {
+  color: #c6a2fb;
 }
 .alert {
   color: var(--warn);
@@ -627,10 +665,6 @@ aside button.current:hover:not(:disabled) {
   box-shadow: var(--shadow);
   overflow: hidden;
 }
-.card > * + *,
-.card details > * + * {
-  border-top: 1px solid var(--edge);
-}
 .copyable {
   cursor: pointer;
 }
@@ -715,7 +749,32 @@ code,
 .hint {
   padding: 4px 0 0 23px;
 }
-.status summary {
+.empty-status {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 17px 10px 39px;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  justify-content: flex-start;
+  font-size: 14px;
+}
+.card > * + *,
+.card details > * + * {
+  border-top: 1px solid var(--edge);
+}
+.empty-status:focus-visible {
+  outline-offset: -2px;
+}
+.empty-status .end {
+  color: var(--accent);
+  font-size: 13px;
+}
+.status-label {
+  color: var(--secondary);
+  flex-shrink: 0;
+}
+.status-row summary {
   font-size: 14px;
   color: var(--text);
 }
@@ -789,7 +848,7 @@ code,
   border-top: 1px solid var(--edge);
   padding-top: 12px;
 }
-.status > .dates {
+.status-row > .dates {
   padding: 10px 18px;
 }
 dialog {

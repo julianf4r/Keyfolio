@@ -60,3 +60,34 @@ test('密码生成器保证所有选定类别，排除混淆字符并拒绝无�
   expect(generate(20, [], false)).toBe('')
   expect(generate(129, [true], false)).toBe('')
 })
+
+test('登录和分发状态可分别筛选未设置，也可与原有状态一起筛选', () => {
+  const f = filters()
+  const unset = blank('email')
+  expect(matches(unset, { ...f, loginStatus: '-', distributionStatus: '-' }, today)).toBe(true)
+  const status = { changed: '2024-02-20', expires: '', hasNote: false }
+  const a = {
+    ...account,
+    loginStatus: { ...status, name: '无法登录' },
+    distributionStatus: { ...status, name: '自用' },
+  }
+  expect(matches(a, { ...f, loginStatus: '无法登录' }, today)).toBe(true)
+  expect(matches(a, { ...f, distributionStatus: '自用' }, today)).toBe(true)
+  expect(matches(a, { ...f, loginStatus: '正常登录' }, today)).toBe(false)
+  expect(matches(a, { ...f, distributionStatus: '-' }, today)).toBe(false)
+  expect(
+    matches(a, { ...f, loginStatus: '无法登录', distributionStatus: '自用', status: '+待验证' }, today),
+  ).toBe(true)
+  expect(matches(a, { ...f, status: '+自用' }, today)).toBe(false)
+})
+
+test('等待处理从到期当天计入提醒，与原有多状态独立', () => {
+  const waiting = { name: '等待处理', changed: '2024-02-20', expires: today, hasNote: true }
+  const a = { ...blank('platform'), distributionStatus: waiting }
+  expect(overdue(a, '2024-02-29')).toBe(false)
+  expect(overdue(a, today)).toBe(true)
+  expect(overdue(a, '2024-03-02')).toBe(true)
+  expect(overdue({ ...a, distributionStatus: { ...waiting, expires: '' } }, today)).toBe(false)
+  expect(overdue({ ...a, distributionStatus: { ...waiting, name: '已转交' } }, today)).toBe(false)
+  expect(overdue({ ...account, distributionStatus: null }, today)).toBe(true)
+})

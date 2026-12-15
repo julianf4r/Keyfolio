@@ -17,7 +17,6 @@ import {
   X,
   CircleAlert,
   FolderInput,
-  ShieldCheck,
   BookKey,
   SearchX,
   ChevronRight,
@@ -33,6 +32,8 @@ import {
   filters,
   matches,
   overdue,
+  fixedStatuses,
+  type StatusTarget,
   type Section,
   type Listing,
   type Summary,
@@ -44,6 +45,7 @@ import Editor from './Editor.vue'
 import StatusEditor from './StatusEditor.vue'
 import Filters from './Filters.vue'
 import Detail from './Detail.vue'
+import StatusIcon from './StatusIcon.vue'
 import Avatar from './Avatar.vue'
 import Generator from './Generator.vue'
 
@@ -83,7 +85,15 @@ const sort = ref('updated')
 const results = computed(() => {
   const tokens = query.value.trim().toLowerCase().split(/\s+/)
   const records = groups.value[section.value].filter((a) => {
-    const text = [a.name, a.login, ...a.statuses.map((s) => s.name)].join(' ').toLowerCase()
+    const text = [
+      a.name,
+      a.login,
+      a.loginStatus?.name,
+      a.distributionStatus?.name,
+      ...a.statuses.map((s) => s.name),
+    ]
+      .join(' ')
+      .toLowerCase()
     return tokens.every((k) => text.includes(k)) && matches(a, criteria.value, today.value)
   })
   return records.sort((a, b) =>
@@ -106,7 +116,7 @@ const modal = ref<'' | 'edit' | 'delete' | 'status' | 'filters' | 'settings' | '
   '',
 )
 const draft = ref<Account>()
-const index = ref(-1)
+const statusTarget = ref<StatusTarget>(-1)
 const deleteLinkedCount = ref(0)
 const error = ref(''),
   loadError = ref('')
@@ -288,12 +298,12 @@ onUnmounted(() => {
   window.removeEventListener('focus', updateDay)
   window.removeEventListener('keydown', shortcut)
 })
-function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1) {
+function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTarget = -1) {
   const account = detail.value
   if (!account || readOnly.value) return
   // Date-based filters can replace the selected detail while the dialog is open.
   draft.value = account
-  index.value = statusIndex
+  statusTarget.value = target
   deleteLinkedCount.value = action === 'delete' && account.kind === 'email' ? linked.value.length : 0
   modal.value = action
 }
@@ -393,8 +403,9 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
             /></span>
             <small class="truncate">{{ a.login }}</small>
           </span>
-          <ShieldCheck v-if="a.hasTotp" class="totp-mark" aria-label="已设置 TOTP" />
-          <ChevronRight v-if="a.id === selected" />
+          <span class="account-indicators">
+            <StatusIcon v-for="kind in fixedStatuses" :key="kind" :kind="kind" :status="a[kind]" />
+          </span>
         </button>
       </div>
       <div class="empty" v-else>
@@ -468,7 +479,7 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
   <StatusEditor
     v-if="modal === 'status' && draft"
     :account="draft"
-    :index="index"
+    :target="statusTarget"
     :names="names"
     :busy="busy"
     :error="error"

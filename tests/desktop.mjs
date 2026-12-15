@@ -27,10 +27,13 @@ try {
     let items = []
     window.fieldCalls = []
     window.copyCount = 0
+    const statusSummary = ({ note, ...s }) => ({ ...s, hasNote: !!note.trim() })
     const summary = () =>
       items.map(({ password, totp, codes, notes, phone, recovery, statuses, ...a }) => ({
         ...a,
-        statuses: statuses.map(({ note, ...s }) => ({ ...s, hasNote: !!note.trim() })),
+        statuses: statuses.map(statusSummary),
+        loginStatus: a.loginStatus ? statusSummary(a.loginStatus) : null,
+        distributionStatus: a.distributionStatus ? statusSummary(a.distributionStatus) : null,
         hasTotp: !!totp,
         hasCodes: !!codes,
         hasPhone: !!phone,
@@ -57,11 +60,12 @@ try {
           case 'save': {
             const now = new Date().toISOString()
             const old = items.find((i) => i.id === a.id)
-            const { statusChange, ...fields } = a
+            const { statusChange, loginStatus, distributionStatus, ...fields } = a
             const statuses = structuredClone(old?.statuses ?? [])
             if (statusChange) {
-              const { index, value } = statusChange
-              if (index === null) statuses.push(value)
+              const { index, value, target } = statusChange
+              if (target) fields[target] = value
+              else if (index === null) statuses.push(value)
               else if (value === null) statuses.splice(index, 1)
               else statuses[index] = value
             }
@@ -100,14 +104,18 @@ try {
             if (!item || item.revision !== revision) throw '账号已更改'
             window.fieldCalls.push([cmd, field])
             const value =
-              typeof field === 'string'
-                ? item[field]
-                : 'code' in field
-                  ? item.codes
-                      .split(/\r?\n/)
-                      .map((s) => s.trim())
-                      .filter(Boolean)[field.code]
-                  : item.statuses[field.statusNote].note
+              field === 'loginStatusNote'
+                ? item.loginStatus.note
+                : field === 'distributionStatusNote'
+                  ? item.distributionStatus.note
+                  : typeof field === 'string'
+                    ? item[field]
+                    : 'code' in field
+                      ? item.codes
+                          .split(/\r?\n/)
+                          .map((s) => s.trim())
+                          .filter(Boolean)[field.code]
+                      : item.statuses[field.statusNote].note
             if (cmd === 'read_field') return value
             window.copyCount++
             window.copied = value
@@ -963,6 +971,87 @@ try {
   await page.getByText('主密码不正确').waitFor()
   assert.equal(await master.getAttribute('type'), 'password')
   assert.equal(await master.inputValue(), '')
+  // Dedicated statuses coexist with custom statuses and only fetch notes on demand.
+  await page.evaluate(() => localStorage.removeItem('lastPath'))
+  await page.reload()
+  await setDay(5)
+  await enter()
+  await click('添加账号')
+  await page.getByPlaceholder('如 Gmail').fill('Gmail')
+  await page.getByPlaceholder('name@example.com').fill('alex@example.com')
+  await click('保存账号')
+  await click('添加状态')
+  await combo('状态名称').fill('待验证')
+  await click('保存状态')
+  const icons = el('.account.selected .status-icon')
+  const iconTitles = () => icons.evaluateAll((nodes) => nodes.map((n) => n.title))
+  assert.deepEqual(await iconTitles(), ['登录状态：未设置', '分发状态：未设置'])
+  assert.equal(await el('.account .lucide-chevron-right, .account .lucide-shield-check').count(), 0)
+  const fixedRows = el('.fixed-statuses')
+  const chooseStatus = async (label, value) => {
+    await combo(label).click()
+    await option(value).click()
+  }
+  await page.getByRole('button', { name: '设置登录状态' }).click()
+  assert.ok(await page.getByText('保存状态', { exact: true }).isDisabled())
+  await chooseStatus('登录状态', '正常登录')
+  assert.equal(await dateInput('到期日期').count(), 0)
+  await dateInput('更改日期').fill('2030-01-01')
+  await el('dialog textarea').fill('已复核')
+  await click('保存状态')
+  await page.getByRole('button', { name: '设置分发状态' }).click()
+  await chooseStatus('分发状态', '自用')
+  assert.equal(await dateInput('到期日期').count(), 0)
+  await chooseStatus('分发状态', '等待处理')
+  await dateInput('更改日期').fill('2030-01-03')
+  await dateInput('到期日期').fill('2030-01-02')
+  assert.equal(await dateInput('到期日期').evaluate((input) => input.validity.valid), false)
+  await dateInput('到期日期').fill('2030-01-05')
+  await el('dialog textarea').fill('等待确认')
+  await shot('distribution-editor')
+  await click('保存状态')
+  assert.deepEqual(await iconTitles(), ['登录状态：正常登录', '分发状态：等待处理'])
+  assert.equal(await fixedRows.locator('.note-indicator').count(), 2)
+  assert.deepEqual(await page.evaluate(() => window.fieldCalls), [])
+  assert.match(await el('.status summary').innerText(), /待验证/)
+  assert.equal(await el('nav .warning').innerText(), '1')
+  assert.ok(await fixedRows.locator('.badge.warning').isVisible())
+  assert.ok(await fixedRows.evaluate((row) => row.scrollWidth <= row.clientWidth))
+  await shot('fixed-statuses')
+  const loginRow = fixedRows.locator('details').first()
+  const distributionRow = fixedRows.locator('details').last()
+  await loginRow.locator('summary').click()
+  await checkCopy(loginRow.locator('.field p'), '已复核')
+  assert.match(await loginRow.locator('.dates').innerText(), /2030-01-01/)
+  await loginRow.locator('summary').click()
+  await page.getByTitle('筛选账号').click()
+  await chooseStatus('登录状态', '正常登录')
+  await chooseStatus('分发状态', '等待处理')
+  await click('应用筛选')
+  assert.equal(await el('.account').count(), 1)
+  assert.equal(await el('.filter span').innerText(), '2')
+  await click('清除筛选')
+  await el('nav button').last().click()
+  await distributionRow.locator('summary').click()
+  await checkCopy(distributionRow.locator('.field p'), '等待确认')
+  await click('编辑分发状态')
+  assert.equal(await el('dialog textarea').inputValue(), '等待确认')
+  await chooseStatus('分发状态', '已转交')
+  assert.equal(await dateInput('更改日期').inputValue(), '2030-01-05')
+  assert.equal(await dateInput('到期日期').count(), 0)
+  await click('保存状态')
+  await el('.directory .empty').waitFor()
+  assert.equal(await el('nav .warning').count(), 0)
+  await el('nav button').first().click()
+  assert.deepEqual(await iconTitles(), ['登录状态：正常登录', '分发状态：已转交'])
+  await distributionRow.locator('summary').click()
+  assert.doesNotMatch(await distributionRow.locator('.dates').innerText(), /到期日期/)
+  await loginRow.locator('summary').click()
+  await click('编辑登录状态')
+  await click('移除')
+  await click('确认移除')
+  assert.deepEqual(await iconTitles(), ['登录状态：未设置', '分发状态：已转交'])
+  assert.match(await el('.status summary').innerText(), /待验证/)
   assert.deepEqual(errors, [])
   console.log('Desktop interaction checks passed')
 } finally {

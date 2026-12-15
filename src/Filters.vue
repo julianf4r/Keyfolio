@@ -3,10 +3,15 @@ import { computed, ref, watch } from 'vue'
 import Modal from './Modal.vue'
 import Choice from './Choice.vue'
 import DatePicker from './DatePicker.vue'
-import { filters, type Summary } from './model'
+import { filters, fixedStatuses, statusConfig, statusOptions, type Summary } from './model'
 const props = defineProps<{ model: ReturnType<typeof filters>; names: string[]; emails: Summary[] }>()
 defineEmits<{ close: []; apply: [value: ReturnType<typeof filters>] }>()
 const f = ref({ ...props.model })
+const fixedFilters = fixedStatuses.map((kind) => ({
+  kind,
+  label: statusConfig[kind].label,
+  options: [['', '不限'], ['-', '未设置'], ...statusOptions(kind)] as const,
+}))
 const statuses = computed(() => {
   const names = new Set(props.names)
   // The last account with the selected status may have just left the results.
@@ -53,6 +58,11 @@ watch(
   <Modal title="筛选账号" @close="$emit('close')">
     <form class="modal-form" @submit.prevent="$emit('apply', f)">
       <div class="scroll stack filter-fields">
+        <div class="two">
+          <label v-for="{ kind, label, options } in fixedFilters" :key="kind">
+            {{ label }}<Choice :label="label" v-model="f[kind]" :options="options" />
+          </label>
+        </div>
         <div class="two">
           <label>当前状态<Choice label="当前状态" v-model="f.status" :options="statuses" /></label>
           <label

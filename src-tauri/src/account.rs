@@ -29,6 +29,10 @@ pub struct Account {
     pub notes: String,
     pub parent: String,
     pub statuses: Vec<Status>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_status: Option<Status>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distribution_status: Option<Status>,
     pub created: String,
     pub updated: String,
     pub revision: u64,
@@ -53,12 +57,41 @@ pub struct Summary {
     login: String,
     parent: String,
     statuses: Vec<StatusSummary>,
+    login_status: Option<StatusSummary>,
+    distribution_status: Option<StatusSummary>,
     created: String,
     updated: String,
     has_totp: bool,
     has_codes: bool,
     has_phone: bool,
     has_recovery: bool,
+}
+
+impl Status {
+    fn summary(&self) -> StatusSummary {
+        StatusSummary {
+            name: self.name.clone(),
+            changed: self.changed.clone(),
+            expires: self.expires.clone(),
+            has_note: !self.note.trim().is_empty(),
+        }
+    }
+
+    fn validate_dates(&self, allow_expiry: bool) -> Result<()> {
+        let changed = date(&self.changed)?;
+        if changed > Local::now().date_naive() {
+            return Err("更改日期不能晚于今天");
+        }
+        if !self.expires.is_empty() {
+            if !allow_expiry {
+                return Err("该状态不能设置到期日期");
+            }
+            if date(&self.expires)? < changed {
+                return Err("到期日期不能早于更改日期");
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Account {
@@ -70,16 +103,9 @@ impl Account {
             name: self.name.clone(),
             login: self.login.clone(),
             parent: self.parent.clone(),
-            statuses: self
-                .statuses
-                .iter()
-                .map(|status| StatusSummary {
-                    name: status.name.clone(),
-                    changed: status.changed.clone(),
-                    expires: status.expires.clone(),
-                    has_note: !status.note.trim().is_empty(),
-                })
-                .collect(),
+            statuses: self.statuses.iter().map(Status::summary).collect(),
+            login_status: self.login_status.as_ref().map(Status::summary),
+            distribution_status: self.distribution_status.as_ref().map(Status::summary),
             created: self.created.clone(),
             updated: self.updated.clone(),
             has_totp: !self.totp.is_empty(),
@@ -124,13 +150,22 @@ impl Account {
             if s.name.is_empty() || !names.insert(s.name.to_lowercase()) {
                 return Err("状态名称不能为空或重复");
             }
-            let changed = date(&s.changed)?;
-            if changed > Local::now().date_naive() {
-                return Err("更改日期不能晚于今天");
+            s.validate_dates(true)?;
+        }
+        if let Some(s) = &self.login_status {
+            if !matches!(s.name.as_str(), "正常登录" | "无法登录" | "已注销") {
+                return Err("登录状态无效");
             }
-            if !s.expires.is_empty() && date(&s.expires)? < changed {
-                return Err("到期日期不能早于更改日期");
+            s.validate_dates(false)?;
+        }
+        if let Some(s) = &self.distribution_status {
+            if !matches!(
+                s.name.as_str(),
+                "可分发" | "自用" | "不可用" | "等待处理" | "放弃" | "已转交"
+            ) {
+                return Err("分发状态无效");
             }
+            s.validate_dates(s.name == "等待处理")?;
         }
         Ok(())
     }
@@ -197,6 +232,8 @@ pub enum PrivateField {
     Recovery,
     Notes,
     StatusNote(usize),
+    LoginStatusNote,
+    DistributionStatusNote,
 }
 
 impl Account {
@@ -224,6 +261,16 @@ impl Account {
             PrivateField::Phone => &self.phone,
             PrivateField::Recovery => &self.recovery,
             PrivateField::Notes => &self.notes,
+            PrivateField::LoginStatusNote => {
+                &self.login_status.as_ref().ok_or("未设置登录状态")?.note
+            }
+            PrivateField::DistributionStatusNote => {
+                &self
+                    .distribution_status
+                    .as_ref()
+                    .ok_or("未设置分发状态")?
+                    .note
+            }
             PrivateField::StatusNote(index) => &self.statuses.get(index).ok_or("未找到状态")?.note,
         })
     }
@@ -250,7 +297,15 @@ pub struct Edit {
 }
 
 #[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(rename_all = "camelCase")]
+enum FixedStatus {
+    LoginStatus,
+    DistributionStatus,
+}
+
+#[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
 struct StatusChange {
+    target: Option<FixedStatus>,
     index: Option<usize>,
     value: Option<Status>,
 }
@@ -258,12 +313,16 @@ struct StatusChange {
 impl Edit {
     pub fn apply(mut self, account: &mut Account) -> Result<()> {
         if let Some(mut change) = self.status_change.take() {
-            match (change.index, change.value.take()) {
-                (None, Some(status)) => account.statuses.push(status),
-                (Some(i), Some(status)) if i < account.statuses.len() => {
+            match (&change.target, change.index, change.value.take()) {
+                (Some(FixedStatus::LoginStatus), None, value) => account.login_status = value,
+                (Some(FixedStatus::DistributionStatus), None, value) => {
+                    account.distribution_status = value
+                }
+                (None, None, Some(status)) => account.statuses.push(status),
+                (None, Some(i), Some(status)) if i < account.statuses.len() => {
                     account.statuses[i] = status
                 }
-                (Some(i), None) if i < account.statuses.len() => {
+                (None, Some(i), None) if i < account.statuses.len() => {
                     account.statuses.remove(i);
                 }
                 _ => return Err("未找到状态"),

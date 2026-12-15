@@ -1,35 +1,29 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { Pencil, Trash2, Plus, ChevronDown, ChevronRight, Copy, Link2, Tags } from '@lucide/vue'
 import {
-  Pencil,
-  Trash2,
-  Plus,
-  ChevronDown,
-  ChevronRight,
-  Copy,
-  CircleAlert,
-  Link2,
-  Tags,
-} from '@lucide/vue'
-import { due, dateTime, type Account, type Summary } from './model'
+  dateTime,
+  fixedStatuses,
+  statusConfig,
+  type StatusTarget,
+  type Account,
+  type Summary,
+} from './model'
 import { copy, isCopyClick } from './ui'
 import Avatar from './Avatar.vue'
 import Field from './Field.vue'
 import Otp from './Otp.vue'
 import NoteIndicator from './NoteIndicator.vue'
+import StatusRow from './StatusRow.vue'
+import StatusIcon from './StatusIcon.vue'
 const props = defineProps<{ account: Account; linked: Summary[]; today: string; readOnly: boolean }>()
-defineEmits<{ edit: []; remove: []; status: [index: number]; go: [id: string]; child: [] }>()
+defineEmits<{ edit: []; remove: []; status: [target: StatusTarget]; go: [id: string]; child: [] }>()
 const email = computed(() => props.account.kind === 'email')
 const more = computed(() => {
   const a = props.account
   return a.hasTotp || a.hasCodes || a.hasPhone || a.hasRecovery || a.hasNotes
 })
 const expanded = ref(false)
-const openStatuses = ref(new Set<number>())
-function toggleStatus(event: Event, i: number) {
-  if ((event.currentTarget as HTMLDetailsElement).open) openStatuses.value.add(i)
-  else openStatuses.value.delete(i)
-}
 </script>
 <template>
   <article class="detail scroll">
@@ -62,6 +56,31 @@ function toggleStatus(event: Event, i: number) {
         </template>
       </details>
     </section>
+    <section class="card fixed-statuses">
+      <template v-for="kind in fixedStatuses" :key="kind">
+        <StatusRow
+          v-if="account[kind]"
+          :target="kind"
+          :account="account"
+          :status="account[kind]"
+          :today="today"
+          :read-only="readOnly"
+          @edit="$emit('status', kind)"
+        />
+        <button
+          v-else
+          class="empty-status"
+          :disabled="readOnly"
+          :aria-label="'设置' + statusConfig[kind].label"
+          @click="$emit('status', kind)"
+        >
+          <StatusIcon :kind="kind" :status="null" />
+          <span>{{ statusConfig[kind].label }}</span>
+          <span class="muted">未设置</span>
+          <span v-if="!readOnly" class="end">设置</span>
+        </button>
+      </template>
+    </section>
     <section>
       <div class="row section-title">
         <Tags />
@@ -70,40 +89,17 @@ function toggleStatus(event: Event, i: number) {
         <button v-if="!readOnly" class="link end" @click="$emit('status', -1)"><Plus />添加状态</button>
       </div>
       <div v-if="account.statuses.length" class="card">
-        <details
+        <StatusRow
           v-for="(s, i) in account.statuses"
           :key="i"
           class="status"
-          @toggle="toggleStatus($event, i)"
-        >
-          <summary>
-            <ChevronDown /><span class="truncate">{{ s.name }}</span>
-            <NoteIndicator v-if="s.hasNote" />
-            <span v-if="s.expires" class="end badge" :class="{ warning: due(s, today) }">
-              <CircleAlert v-if="due(s, today)" />{{ s.expires }} {{ due(s, today) ? '已到期' : '到期' }}
-            </span>
-          </summary>
-          <div class="row status-actions">
-            <button class="link" @click="copy(s.name, '状态')"><Copy />复制状态</button>
-            <button v-if="!readOnly" class="subtle end" @click="$emit('status', i)">
-              <Pencil />编辑状态
-            </button>
-          </div>
-          <Field
-            v-if="s.hasNote && openStatuses.has(i)"
-            label="状态备注"
-            :account="account"
-            :field="{ statusNote: i }"
-          />
-          <div class="dates">
-            <span
-              >更改日期 <time :datetime="s.changed">{{ s.changed }}</time></span
-            >
-            <span v-if="s.expires"
-              >到期日期 <time :datetime="s.expires">{{ s.expires }}</time></span
-            >
-          </div>
-        </details>
+          :account="account"
+          :target="i"
+          :status="s"
+          :today="today"
+          :read-only="readOnly"
+          @edit="$emit('status', i)"
+        />
       </div>
       <p v-else class="hint">暂无状态</p>
     </section>

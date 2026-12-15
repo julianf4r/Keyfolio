@@ -387,3 +387,118 @@ fn partial_edits_preserve_hidden_fields_and_only_clear_explicit_values() {
     assert_eq!(stored.statuses.len(), 1);
     assert_eq!(stored.statuses[0].note, "note two");
 }
+
+#[test]
+fn old_records_and_independent_status_edits_round_trip() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("old.db");
+    let mut vault = Vault::create(&path, PASSWORD).unwrap();
+    let mut record = example("email");
+    record.statuses.push(Status {
+        name: "等待处理".into(),
+        note: "custom note".into(),
+        changed: "2024-01-01".into(),
+        expires: "2024-01-12".into(),
+    });
+    // Unset fields are omitted, so this encrypted payload has the pre-upgrade shape.
+    let legacy = serde_json::to_value(&record).unwrap();
+    for key in ["loginStatus", "distributionStatus"] {
+        assert!(legacy.get(key).is_none());
+    }
+    let id = vault.save(record).unwrap();
+    drop(vault);
+    let mut vault = Vault::unlock(&path, PASSWORD).unwrap();
+    let listing = vault.list().unwrap();
+    assert_eq!(listing.damaged, 0);
+    let old = serde_json::to_value(&listing.items[0]).unwrap();
+    assert!(old["loginStatus"].is_null() && old["distributionStatus"].is_null());
+    let detail = |v: &Vault| serde_json::to_value(v.get(&id).unwrap().detail()).unwrap();
+    let change = |v: &mut Vault, target: &str, value: serde_json::Value| {
+        let mut edit = detail(v);
+        edit["statusChange"] = serde_json::json!({"target":target,"index":null,"value":value});
+        v.save_edit(serde_json::from_value(edit).unwrap()).unwrap();
+    };
+    change(
+        &mut vault,
+        "loginStatus",
+        serde_json::json!({
+            "name":"正常登录", "note":"secret login note", "changed":"2024-01-02", "expires":""
+        }),
+    );
+    change(
+        &mut vault,
+        "distributionStatus",
+        serde_json::json!({
+            "name":"等待处理", "note":"secret distribution note", "changed":"2024-01-03","expires":"2024-01-05"
+        }),
+    );
+    let mut edit = detail(&vault);
+    assert_eq!(edit["loginStatus"]["hasNote"], true);
+    assert_eq!(edit["distributionStatus"]["hasNote"], true);
+    assert_eq!(edit["distributionStatus"]["expires"], "2024-01-05");
+    assert_eq!(edit["statuses"], old["statuses"]);
+    let summary = serde_json::to_string(&vault.list().unwrap()).unwrap();
+    let disk = fs::read(&path).unwrap();
+    for secret in ["secret login note", "secret distribution note"] {
+        assert!(!summary.contains(secret));
+        assert!(!edit.to_string().contains(secret));
+        assert!(!disk.windows(secret.len()).any(|b| b == secret.as_bytes()));
+    }
+    edit["name"] = "Renamed".into();
+    vault
+        .save_edit(serde_json::from_value(edit).unwrap())
+        .unwrap();
+    drop(vault);
+    let mut vault = Vault::unlock(&path, PASSWORD).unwrap();
+    let restored = vault.get(&id).unwrap();
+    assert_eq!(
+        restored.field(PrivateField::LoginStatusNote).unwrap(),
+        "secret login note"
+    );
+    assert_eq!(
+        restored
+            .field(PrivateField::DistributionStatusNote)
+            .unwrap(),
+        "secret distribution note"
+    );
+    assert_eq!(restored.statuses[0].note, "custom note");
+    assert_eq!(restored.password, "example-private-pass");
+    change(&mut vault, "loginStatus", serde_json::Value::Null);
+    let cleared = detail(&vault);
+    assert!(cleared["loginStatus"].is_null());
+    assert_eq!(cleared["distributionStatus"]["name"], "等待处理");
+    assert_eq!(cleared["statuses"], old["statuses"]);
+}
+
+#[test]
+fn fixed_status_choices_and_dates_are_validated() {
+    let mut a = example("platform");
+    let status = |name: &str, expires: &str| Status {
+        name: name.into(),
+        note: String::new(),
+        changed: "2024-01-01".into(),
+        expires: expires.into(),
+    };
+    for name in ["正常登录", "无法登录", "已注销"] {
+        a.login_status = Some(status(name, ""));
+        assert!(a.validate().is_ok());
+        a.login_status = Some(status(name, "2024-01-02"));
+        assert!(a.validate().is_err());
+    }
+    a.login_status = Some(status("自用", ""));
+    assert!(a.validate().is_err());
+    a.login_status = None;
+    for name in ["可分发", "自用", "不可用", "等待处理", "放弃", "已转交"] {
+        a.distribution_status = Some(status(name, ""));
+        assert!(a.validate().is_ok());
+        a.distribution_status = Some(status(name, "2024-01-01"));
+        assert_eq!(a.validate().is_ok(), name == "等待处理");
+    }
+    a.distribution_status = Some(status("等待处理", "2023-12-31"));
+    assert!(a.validate().is_err());
+    a.distribution_status = Some(status("未知", ""));
+    assert!(a.validate().is_err());
+    a.distribution_status = Some(status("自用", ""));
+    a.distribution_status.as_mut().unwrap().changed = "9999-01-01".into();
+    assert!(a.validate().is_err());
+}
