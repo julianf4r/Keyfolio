@@ -7,9 +7,15 @@ import Generator from './Generator.vue'
 import PrivateInput from './PrivateInput.vue'
 import Avatar from './Avatar.vue'
 import { clone, type Account, type Summary } from './model'
-import { emailServices, platformServices, serviceIcon } from './services'
-const props = defineProps<{ account: Account; emails: Summary[]; busy: boolean; error: string }>()
-defineEmits<{ close: []; submit: [value: Account] }>()
+import { emailServices, platformServices, serviceIcon, serviceName } from './services'
+const props = defineProps<{
+  account: Account
+  emails: Summary[]
+  services: string[]
+  busy: boolean
+  error: string
+}>()
+const emit = defineEmits<{ close: []; submit: [value: Account] }>()
 const parents = computed(
   () =>
     [
@@ -18,6 +24,17 @@ const parents = computed(
     ] as const,
 )
 const form = ref(clone(props.account))
+const originalService = serviceName(props.account)
+if (form.value.id) form.value.service = originalService
+const service = computed({
+  get: () => serviceName(form.value),
+  set: (value: string) => {
+    form.value.service = value
+  },
+})
+function submit() {
+  if (!props.busy && !uploading.value) emit('submit', { ...form.value, service: service.value.trim() })
+}
 const editable = [
   'kind',
   'icon',
@@ -31,7 +48,11 @@ const editable = [
   'recovery',
   'notes',
 ] as const
-const dirty = computed(() => editable.some((key) => form.value[key] !== props.account[key]))
+const dirty = computed(
+  () =>
+    service.value.trim() !== originalService ||
+    editable.some((key) => form.value[key] !== props.account[key]),
+)
 const securityOpen = ref(false)
 const auxiliaryOpen = ref(false)
 let loginEdited = !!props.account.id
@@ -47,6 +68,9 @@ const icons = ref(false)
 const imageError = ref('')
 const uploading = ref(false)
 const group = computed(() => (form.value.kind === 'email' ? emailServices : platformServices))
+const serviceOptions = computed(() =>
+  Array.from(new Set([...group.value, ...props.services]), (s) => [s, s] as const),
+)
 function selectIcon(name: string) {
   if (group.value.includes(name) && !form.value.name.trim()) form.value.name = name
   form.value.icon = name
@@ -99,11 +123,7 @@ function applyPassword(password: string) {
     :busy="busy"
     @close="$emit('close')"
   >
-    <form
-      class="modal-form"
-      autocomplete="off"
-      @submit.prevent="!busy && !uploading && $emit('submit', form)"
-    >
+    <form class="modal-form" autocomplete="off" @submit.prevent="submit">
       <div class="scroll">
         <fieldset class="stack" :disabled="busy">
           <div v-if="!form.id" class="segmented">
@@ -130,6 +150,17 @@ function applyPassword(password: string) {
                 v-model="form.name"
                 :placeholder="form.kind === 'email' ? '如 Gmail' : '如 Instagram'"
             /></label>
+            <label class="grow"
+              >服务类型
+              <Choice
+                editable
+                optional
+                label="服务类型"
+                placeholder="未设置"
+                v-model="service"
+                :options="serviceOptions"
+              />
+            </label>
           </div>
           <div v-if="icons" class="panel stack">
             <div class="choices">

@@ -1,5 +1,16 @@
 import { expect, test } from 'vitest'
-import { blank, day, filters, generate, matches, overdue, type Summary } from '../src/model'
+import { blank, day, generate, overdue, type Summary } from '../src/model'
+import {
+  complete,
+  matches,
+  ruleCount,
+  emptyConditions,
+  named,
+  type Field,
+  type Rule,
+  type Conditions,
+} from '../src/conditions'
+import { serviceName } from '../src/services'
 
 const account: Summary = {
   ...blank('platform'),
@@ -9,7 +20,7 @@ const account: Summary = {
   hasCodes: false,
   hasRecovery: true,
   parent: 'mail',
-  created: new Date(2024, 0, 1, 0, 1).toISOString(),
+  created: new Date(2024, 2, 1, 0, 1).toISOString(),
   statuses: [
     { name: '待验证', changed: '2024-02-20', expires: '2024-03-01', hasNote: false },
     { name: '停用', changed: '2024-03-02', expires: '2024-04-03', hasNote: true },
@@ -22,32 +33,97 @@ test('按本地日期和到期日判断提醒', () => {
   expect(overdue(account, today)).toBe(true)
   expect(overdue({ ...account, statuses: [] }, today)).toBe(false)
 })
-test('状态名和期限必须在同一条状态上匹配', () => {
-  const f = { ...filters(), status: '+停用', expires: 'due' }
-  expect(matches(account, f, today)).toBe(false)
-  expect(matches(account, { ...f, status: '+待验证' }, today)).toBe(true)
-  expect(matches(account, { ...f, status: '-' }, today)).toBe(false)
+function all(...rules: Rule[]): Conditions {
+  return { mode: 'all', groups: [{ mode: 'all', rules }] }
+}
+function rule(field: Field, value: string, op = 'is'): Rule {
+  return { field, value, op }
+}
+test('完整状态名和期限匹配同一条记录，排除条件对整组状态取反', () => {
+  const status = { ...rule('status', named('停用'), 'has'), expiry: 'due' }
+  expect(matches(account, all(status), today)).toBe(false)
+  expect(matches(account, all({ ...status, value: named('待验证') }), today)).toBe(true)
+  expect(matches(account, all(rule('status', named('待验证'), 'lacks')), today)).toBe(false)
+  expect(matches(account, all(rule('status', named('验证'), 'has')), today)).toBe(false)
+  expect(matches(account, all(rule('status', '验证', 'keyword')), today)).toBe(true)
+  expect(matches(account, all(rule('status', '验证', 'notKeyword')), today)).toBe(false)
+  expect(matches(blank('email'), all(rule('status', '*', 'lacks')), today)).toBe(true)
+  expect(
+    matches(
+      account,
+      all(rule('status', named('停用'), 'has'), rule('status', named('待验证'), 'has')),
+      today,
+    ),
+  ).toBe(true)
 })
-test('组合筛选按关联、辅助信息及日期边界生效', () => {
-  const f = {
-    ...filters(),
-    otp: 'yes',
-    codes: 'no',
-    recovery: 'mail',
-    parent: 'mail',
-    since: '2024-01-01',
-    until: '2024-01-01',
-  }
-  expect(matches(account, f, today)).toBe(true)
-  for (const option of [
-    { parent: 'none' },
-    { otp: 'no' },
-    { codes: 'yes' },
-    { recovery: 'phone' },
-    { since: '2024-01-02' },
+test('关联、辅助信息和日期范围可以同时限制，边界包含当天', () => {
+  const range = { ...rule('created', today, 'range'), end: today }
+  const set = [
+    rule('parent', 'mail'),
+    rule('hasTotp', 'yes'),
+    rule('hasCodes', 'no'),
+    rule('hasRecovery', 'yes'),
+    rule('hasPhone', 'no'),
+    range,
+  ]
+  expect(matches(account, all(...set), today)).toBe(true)
+  for (const mismatch of [
+    rule('parent', '-'),
+    rule('hasTotp', 'no'),
+    rule('hasCodes', 'yes'),
+    rule('hasPhone', 'yes'),
+    rule('hasRecovery', 'no'),
+    rule('created', '2024-03-02', 'from'),
+    rule('created', '2024-02-29', 'until'),
   ]) {
-    expect(matches(account, { ...f, ...option }, today)).toBe(false)
+    expect(matches(account, all(...set, mismatch), today)).toBe(false)
   }
+  expect(complete(range)).toBe(true)
+  expect(complete({ ...range, end: '2024-02-29' })).toBe(false)
+  expect(complete({ ...range, end: '2024-02-30' })).toBe(false)
+  expect(complete({ ...range, end: '' })).toBe(false)
+  expect(matches(blank('email'), all(rule('parent', 'mail', 'not')), today)).toBe(false)
+})
+test('明确指定或清空服务类型后不再从图标和名称推断', () => {
+  const old = { ...account, icon: 'Outlook', name: 'Gmail 备用' }
+  expect(serviceName(old)).toBe('Outlook')
+  expect(serviceName({ ...old, icon: 'data:image/png;base64,abc' })).toBe('Gmail')
+  expect(serviceName({ ...old, icon: '', name: 'Twitter' })).toBe('X')
+  expect(serviceName({ ...old, service: '工作邮箱' })).toBe('工作邮箱')
+  expect(serviceName({ ...old, service: '' })).toBe('')
+  expect(matches({ ...old, service: '' }, all(rule('service', named(''))), today)).toBe(true)
+  expect(matches(old, all(rule('service', named('Gmail'), 'not')), today)).toBe(true)
+})
+test('组内与组间独立组合，支持重复字段、未设置和排除值', () => {
+  const status = { changed: '2024-02-20', expires: '', hasNote: false }
+  const a = {
+    ...account,
+    service: 'Gmail',
+    loginStatus: { ...status, name: '正常登录' },
+    distributionStatus: { ...status, name: '自用' },
+  }
+  const f: Conditions = {
+    mode: 'all',
+    groups: [
+      { mode: 'any', rules: [rule('service', named('Gmail')), rule('service', named('Outlook'))] },
+      {
+        mode: 'all',
+        rules: [rule('loginStatus', '正常登录'), rule('distributionStatus', '不可用', 'not')],
+      },
+    ],
+  }
+  expect(ruleCount(f)).toBe(4)
+  expect(matches(a, f, today)).toBe(true)
+  expect(matches({ ...a, service: 'Facebook' }, f, today)).toBe(false)
+  expect(matches({ ...a, loginStatus: null }, f, today)).toBe(false)
+  expect(matches({ ...a, distributionStatus: { ...status, name: '不可用' } }, f, today)).toBe(false)
+  expect(matches({ ...a, service: 'Facebook' }, { ...f, mode: 'any' }, today)).toBe(true)
+  expect(matches(account, all(rule('loginStatus', '-'), rule('distributionStatus', '-')), today)).toBe(
+    true,
+  )
+  expect(matches(a, all(rule('distributionStatus', '-')), today)).toBe(false)
+  expect(matches(a, all(rule('status', named('自用'), 'has')), today)).toBe(false)
+  expect(matches(a, emptyConditions(), today)).toBe(true)
 })
 test('密码生成器保证所有选定类别，排除混淆字符并拒绝无效长度', () => {
   for (let n = 8; n <= 128; n++) {
@@ -59,26 +135,6 @@ test('密码生成器保证所有选定类别，排除混淆字符并拒绝无�
   expect(generate(20, [false, false, true, false], false)).toMatch(/^\d{20}$/)
   expect(generate(20, [], false)).toBe('')
   expect(generate(129, [true], false)).toBe('')
-})
-
-test('登录和分发状态可分别筛选未设置，也可与原有状态一起筛选', () => {
-  const f = filters()
-  const unset = blank('email')
-  expect(matches(unset, { ...f, loginStatus: '-', distributionStatus: '-' }, today)).toBe(true)
-  const status = { changed: '2024-02-20', expires: '', hasNote: false }
-  const a = {
-    ...account,
-    loginStatus: { ...status, name: '无法登录' },
-    distributionStatus: { ...status, name: '自用' },
-  }
-  expect(matches(a, { ...f, loginStatus: '无法登录' }, today)).toBe(true)
-  expect(matches(a, { ...f, distributionStatus: '自用' }, today)).toBe(true)
-  expect(matches(a, { ...f, loginStatus: '正常登录' }, today)).toBe(false)
-  expect(matches(a, { ...f, distributionStatus: '-' }, today)).toBe(false)
-  expect(
-    matches(a, { ...f, loginStatus: '无法登录', distributionStatus: '自用', status: '+待验证' }, today),
-  ).toBe(true)
-  expect(matches(a, { ...f, status: '+自用' }, today)).toBe(false)
 })
 
 test('等待处理从到期当天计入提醒，与原有多状态独立', () => {

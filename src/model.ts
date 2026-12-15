@@ -27,6 +27,7 @@ interface Base {
   login: string
   kind: Kind
   icon: string
+  service: string | null
   parent: string
   statuses: StatusSummary[]
   loginStatus: StatusSummary | null
@@ -67,6 +68,7 @@ export function blank(kind: Kind, parent?: Summary): Account {
     login: parent?.login ?? '',
     parent: parent?.id ?? '',
     icon: '',
+    service: null,
     hasPassword: false,
     hasTotp: false,
     hasCodes: false,
@@ -94,53 +96,6 @@ export const due = (s: StatusInfo, today: string) => !!s.expires && s.expires <=
 export const overdue = (a: Base, today: string) =>
   (a.distributionStatus?.name === '等待处理' && due(a.distributionStatus, today)) ||
   a.statuses.some((s) => due(s, today))
-export function filters() {
-  return {
-    loginStatus: '',
-    distributionStatus: '',
-    status: '',
-    parent: '',
-    otp: '',
-    recovery: '',
-    codes: '',
-    since: '',
-    until: '',
-    expires: '',
-  }
-}
-export function matches(a: Summary, f: ReturnType<typeof filters>, today: string) {
-  for (const kind of fixedStatuses) {
-    if (f[kind] && f[kind] !== (a[kind]?.name ?? '-')) return false
-  }
-  if (f.parent && (a.kind !== 'platform' || (f.parent === 'none' ? a.parent : a.parent !== f.parent)))
-    return false
-  if (f.status === '-' && a.statuses.length) return false
-  if ((f.status && f.status !== '-') || f.expires) {
-    if (
-      !a.statuses.some(
-        (s) =>
-          (!f.status || f.status === '+' + s.name) &&
-          (!f.expires ||
-            (f.expires === 'due'
-              ? due(s, today)
-              : f.expires === 'future'
-                ? s.expires > today
-                : !s.expires)),
-      )
-    )
-      return false
-  }
-  if (f.otp && (f.otp === 'yes') !== a.hasTotp) return false
-  if (f.codes && (f.codes === 'yes') !== a.hasCodes) return false
-  if (
-    (f.recovery === 'phone' && !a.hasPhone) ||
-    (f.recovery === 'mail' && !a.hasRecovery) ||
-    (f.recovery === 'none' && (a.hasPhone || a.hasRecovery))
-  )
-    return false
-  const created = day(new Date(a.created))
-  return (!f.since || created >= f.since) && (!f.until || created <= f.until)
-}
 
 export const minPasswordLength = 8
 export const maxPasswordLength = 128

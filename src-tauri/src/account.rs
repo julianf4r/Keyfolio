@@ -19,6 +19,9 @@ pub struct Account {
     pub id: String,
     pub kind: String,
     pub icon: String,
+    // Absent on older records. An explicit empty string means deliberately unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
     pub name: String,
     pub login: String,
     pub password: String,
@@ -53,6 +56,7 @@ pub struct Summary {
     id: String,
     kind: String,
     icon: String,
+    service: Option<String>,
     name: String,
     login: String,
     parent: String,
@@ -100,6 +104,7 @@ impl Account {
             id: self.id.clone(),
             kind: self.kind.clone(),
             icon: self.icon.clone(),
+            service: self.service.clone(),
             name: self.name.clone(),
             login: self.login.clone(),
             parent: self.parent.clone(),
@@ -117,6 +122,12 @@ impl Account {
 
     pub fn validate(&mut self) -> Result<()> {
         self.name = self.name.trim().to_owned();
+        if let Some(service) = &mut self.service {
+            *service = service.trim().to_owned();
+            if service.chars().count() > 50 || service.chars().any(char::is_control) {
+                return Err("服务类型最多 50 个字符，不能包含控制字符");
+            }
+        }
         self.login = self.login.trim().to_owned();
         self.totp = self.totp.trim().to_owned();
         if self.name.is_empty() || self.login.is_empty() {
@@ -282,6 +293,7 @@ pub struct Edit {
     pub id: String,
     pub revision: u64,
     kind: String,
+    service: Option<String>,
     icon: String,
     name: String,
     login: String,
@@ -328,6 +340,9 @@ impl Edit {
                 _ => return Err("未找到状态"),
             }
             return Ok(());
+        }
+        if self.service.is_some() {
+            account.service = self.service.take();
         }
         account.kind = std::mem::take(&mut self.kind);
         account.name = std::mem::take(&mut self.name);

@@ -1197,6 +1197,19 @@ label.btn {
   display: block;
   min-width: 0;
 }
+.choice.suggested {
+  position: relative;
+}
+.choice.suggested input {
+  padding-right: 32px;
+}
+.choice .input-arrow {
+  position: absolute;
+  right: 10px;
+  top: calc(50% - 8px);
+  color: var(--muted);
+  pointer-events: none;
+}
 .choice-trigger {
   width: 100%;
   min-height: 38px;
@@ -1392,9 +1405,89 @@ label.btn {
   margin-top: 8px;
   padding-top: 6px;
 }
-@media (max-height: 650px) {
-  dialog .filter-fields {
-    padding-block: 14px;
-    gap: 11px;
+dialog.wide {
+  width: min(754px, 94vw);
+}
+.conditions .group-mode {
+  padding: 12px 24px;
+  color: var(--secondary);
+  font-size: 13px;
+  border-bottom: 1px solid var(--edge);
+}
+.conditions .segmented {
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+}
+.conditions .segmented button {
+  padding: 3px 10px;
+  min-height: 27px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+.conditions .group-mode .segmented {
+  background: var(--tint);
+}
+.filter-fields {
+  display: grid;
+  gap: 15px;
+}
+.condition-group {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  background: var(--background);
+  padding: 12px 14px 15px;
+  border-radius: 13px;
+}
+.group-head {
+  margin-bottom: 12px;
+  gap: 14px;
+}
+.group-head .segmented {
+  background: var(--edge);
+}
+.rules {
+  display: grid;
+  gap: 10px;
+}
+.rule {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 150px 118px minmax(0, 1fr) 31px;
+  gap: 10px;
+}
+.rule-value > .choice,
+.rule-value .date-field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rule-value > .deadline {
+  flex: 0 0 117px;
+}
+.rule-value .date-field input {
+  font-size: 13px;
+}
+.add-group {
+  border-style: dashed;
+  color: var(--accent);
+}
+.conditions footer small {
+  margin-right: 5px;
+}
+@media (max-width: 790px) {
+  .group-head,
+  .conditions footer {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .rule {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 31px;
+  }
+  .rule-value {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  .rule > button {
+    grid-area: 1 / 3;
   }
 }

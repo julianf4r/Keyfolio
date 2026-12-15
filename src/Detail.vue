@@ -10,6 +10,7 @@ import {
   type Summary,
 } from './model'
 import { copy, isCopyClick } from './ui'
+import { serviceName } from './services'
 import Avatar from './Avatar.vue'
 import Field from './Field.vue'
 import Otp from './Otp.vue'
@@ -34,7 +35,9 @@ const expanded = ref(false)
           <h2>{{ account.name }}</h2>
           <button class="icon" title="复制名称" @click="copy(account.name, '名称')"><Copy /></button>
         </div>
-        <small>{{ email ? '邮箱账号' : '平台账号' }}</small>
+        <small class="truncate" :title="serviceName(account) || '服务类型未设置'"
+          >{{ email ? '邮箱账号' : '平台账号' }} · {{ serviceName(account) || '服务类型未设置' }}</small
+        >
       </div>
       <button v-if="!readOnly" class="subtle" @click="$emit('edit')"><Pencil />编辑</button>
       <button v-if="!readOnly" class="icon danger-text" title="删除账号" @click="$emit('remove')">

@@ -1,3 +1,4 @@
+import type { Summary } from './model'
 import gmail from './assets/services/gmail.jpg'
 import outlook from './assets/services/outlook.jpg'
 import icloud from './assets/services/icloud.png'
@@ -29,9 +30,16 @@ const platformIcons = {
 export const emailServices = Object.keys(emailIcons)
 export const platformServices = Object.keys(platformIcons)
 export const iconUrls = new Map(Object.entries({ ...emailIcons, ...platformIcons }))
-const services = [...emailServices, ...platformServices]
+export const services = [...emailServices, ...platformServices]
 export function serviceIcon(name: string) {
   const text = name.toLowerCase()
   if (text === 'twitter' || text === 'twitter (x)') return 'X'
   return services.find((s) => text === s.toLowerCase() || text.startsWith(s.toLowerCase() + ' ')) || ''
+}
+
+// Only infer a service for records that have never been assigned one.
+export function serviceName(account: Pick<Summary, 'service' | 'name' | 'icon'>) {
+  return (
+    account.service ?? (iconUrls.has(account.icon) ? account.icon : serviceIcon(account.name.trim()))
+  )
 }

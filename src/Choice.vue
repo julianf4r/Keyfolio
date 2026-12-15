@@ -9,15 +9,19 @@ const props = defineProps<{
   disabled?: boolean
   compact?: boolean
   editable?: boolean
+  optional?: boolean
   placeholder?: string
 }>()
 const model = defineModel<string>({ required: true })
 const { id, panel, host, open, show, close } = usePopup()
 const selected = computed(() => props.options.find(([value]) => value === model.value)?.[1])
 const search = ref('')
+const typing = ref(false)
 const searchable = computed(() => !props.editable && props.options.length > 8)
 const filtered = computed(() => {
-  const query = (props.editable ? model.value : search.value).trim().toLowerCase()
+  const query = (props.editable ? (typing.value || !props.optional ? model.value : '') : search.value)
+    .trim()
+    .toLowerCase()
   return props.options.filter(([, name]) => name.toLowerCase().includes(query))
 })
 const active = ref(-1)
@@ -43,7 +47,8 @@ function highlight(index: number) {
     panel.value?.querySelectorAll('[role=option]')[index]?.scrollIntoView({ block: 'nearest' }),
   )
 }
-async function expand() {
+async function expand(input = false) {
+  if (props.editable) typing.value = input
   if (props.disabled || open.value || (props.editable && !props.options.length)) return
   search.value = ''
   const current = filtered.value.findIndex(([value]) => value === model.value)
@@ -90,23 +95,23 @@ function keydown(e: KeyboardEvent) {
 }
 </script>
 <template>
-  <span ref="anchor" class="choice" :class="{ compactChoice: compact }">
+  <span ref="anchor" class="choice" :class="{ compactChoice: compact, suggested: editable && optional }">
     <input
       v-if="editable"
       v-model="model"
       :placeholder="placeholder"
-      required
+      :required="!optional"
       maxlength="50"
       autocomplete="off"
-      autofocus
+      :autofocus="!optional"
       role="combobox"
       aria-autocomplete="list"
       :aria-label="label"
       :aria-expanded="open && !!filtered.length"
       :aria-controls="id"
       :aria-activedescendant="activeId"
-      @input="expand"
-      @click="expand"
+      @input="expand(true)"
+      @click="expand()"
       @keydown="keydown"
     />
     <button
@@ -124,9 +129,12 @@ function keydown(e: KeyboardEvent) {
       @keydown="keydown"
     >
       <slot />
-      <span class="truncate">{{ selected }}</span>
+      <span class="truncate" :class="{ muted: !selected && placeholder }">{{
+        selected ?? placeholder
+      }}</span>
       <ChevronDown class="choice-arrow" />
     </button>
+    <ChevronDown v-if="editable && optional" class="input-arrow" aria-hidden="true" />
     <Teleport v-if="open && host" :to="host">
       <div
         v-show="!editable || filtered.length"

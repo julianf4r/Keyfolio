@@ -502,3 +502,40 @@ fn fixed_status_choices_and_dates_are_validated() {
     a.distribution_status.as_mut().unwrap().changed = "9999-01-01".into();
     assert!(a.validate().is_err());
 }
+
+#[test]
+fn service_type_is_optional_on_old_records_and_survives_unrelated_edits() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("service.db");
+    let mut vault = Vault::create(&path, PASSWORD).unwrap();
+    let record = example("email");
+    assert!(serde_json::to_value(&record)
+        .unwrap()
+        .get("service")
+        .is_none());
+    let id = vault.save(record).unwrap();
+    let detail = |v: &Vault| serde_json::to_value(v.get(&id).unwrap().detail()).unwrap();
+    assert!(detail(&vault)["service"].is_null());
+    let mut edit = detail(&vault);
+    edit["service"] = "  Private service  ".into();
+    vault
+        .save_edit(serde_json::from_value(edit).unwrap())
+        .unwrap();
+    let mut edit = detail(&vault);
+    edit.as_object_mut().unwrap().remove("service");
+    edit["name"] = "Gmail".into();
+    vault
+        .save_edit(serde_json::from_value(edit).unwrap())
+        .unwrap();
+    drop(vault);
+    let mut vault = Vault::unlock(&path, PASSWORD).unwrap();
+    assert_eq!(vault.list().unwrap().damaged, 0);
+    assert_eq!(detail(&vault)["service"], "Private service");
+    let mut edit = detail(&vault);
+    edit["service"] = "".into();
+    vault
+        .save_edit(serde_json::from_value(edit).unwrap())
+        .unwrap();
+    assert_eq!(detail(&vault)["service"], "");
+    assert_eq!(vault.get(&id).unwrap().password, "example-private-pass");
+}

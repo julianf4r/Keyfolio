@@ -29,8 +29,6 @@ import {
 import {
   day,
   blank,
-  filters,
-  matches,
   overdue,
   fixedStatuses,
   type StatusTarget,
@@ -39,6 +37,8 @@ import {
   type Summary,
   type Account,
 } from './model'
+import { emptyConditions, matches, ruleCount, type Conditions } from './conditions'
+import { serviceName } from './services'
 import { pick, theme, notify, copy, message } from './ui'
 import Modal from './Modal.vue'
 import Editor from './Editor.vue'
@@ -79,23 +79,28 @@ const names = computed(() =>
 )
 const query = ref('')
 const search = ref<HTMLInputElement>()
-const criteria = ref(filters())
-const activeCount = computed(() => Object.values(criteria.value).filter(Boolean).length)
+const serviceNames = computed(() => [...new Set(items.value.map(serviceName).filter(Boolean))].sort())
+const criteria = ref(emptyConditions())
+const activeCount = computed(() => ruleCount(criteria.value))
 const sort = ref('updated')
-const results = computed(() => {
+const candidates = computed(() => {
   const tokens = query.value.trim().toLowerCase().split(/\s+/)
-  const records = groups.value[section.value].filter((a) => {
+  return groups.value[section.value].filter((a) => {
     const text = [
       a.name,
       a.login,
+      serviceName(a),
       a.loginStatus?.name,
       a.distributionStatus?.name,
       ...a.statuses.map((s) => s.name),
     ]
       .join(' ')
       .toLowerCase()
-    return tokens.every((k) => text.includes(k)) && matches(a, criteria.value, today.value)
+    return tokens.every((k) => text.includes(k))
   })
+})
+const results = computed(() => {
+  const records = candidates.value.filter((a) => matches(a, criteria.value, today.value))
   return records.sort((a, b) =>
     sort.value === 'name'
       ? a.name.localeCompare(b.name, 'zh-CN')
@@ -131,7 +136,7 @@ function close() {
 }
 function reset() {
   query.value = ''
-  criteria.value = filters()
+  criteria.value = emptyConditions()
 }
 function navigate(id: Section) {
   reset()
@@ -170,8 +175,7 @@ function add(parent?: Summary) {
   draft.value = blank(parent || section.value === 'platform' ? 'platform' : 'email', parent)
   modal.value = 'edit'
 }
-function apply(f: ReturnType<typeof filters>) {
-  if (f.parent && section.value === 'email') section.value = 'platform'
+function apply(f: Conditions) {
   criteria.value = f
   close()
 }
@@ -371,7 +375,7 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTa
         </div>
         <div class="row result-info">
           <small>{{ results.length }} 个账号</small>
-          <button class="link" v-if="activeCount" @click="criteria = filters()">清除筛选</button>
+          <button class="link" v-if="activeCount" @click="criteria = emptyConditions()">清除筛选</button>
           <Choice
             class="end"
             label="排序"
@@ -471,6 +475,7 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTa
     v-if="modal === 'edit' && draft"
     :account="draft"
     :emails="groups.email"
+    :services="serviceNames"
     :busy="busy"
     :error="error"
     @close="close"
@@ -489,6 +494,9 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTa
   <Filters
     v-if="modal === 'filters'"
     :model="criteria"
+    :candidates="candidates"
+    :today="today"
+    :services="serviceNames"
     :emails="groups.email"
     :names="names"
     @close="close"

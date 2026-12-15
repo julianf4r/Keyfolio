@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { X } from '@lucide/vue'
-const props = defineProps<{ title: string; small?: boolean; busy?: boolean; dirty?: boolean }>()
+const props = defineProps<{
+  title: string
+  small?: boolean
+  wide?: boolean
+  busy?: boolean
+  dirty?: boolean
+}>()
 const emit = defineEmits<{ close: [] }>()
 const confirming = ref(false)
 function requestClose() {
@@ -13,7 +19,7 @@ const el = ref<HTMLDialogElement>()
 onMounted(() => el.value?.showModal())
 </script>
 <template>
-  <dialog ref="el" :class="{ small }" :aria-label="title" @cancel.prevent="requestClose">
+  <dialog ref="el" :class="{ small, wide }" :aria-label="title" @cancel.prevent="requestClose">
     <div class="modal-top row">
       <h2>{{ title }}</h2>
       <button type="button" class="icon end" :disabled="busy" title="关闭" @click="requestClose">
