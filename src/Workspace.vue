@@ -37,7 +37,7 @@ import {
   type Summary,
   type Account,
 } from './model'
-import { emptyConditions, matches, ruleCount, type Conditions } from './conditions'
+import { emptyConditions, matches, platformLinks, ruleCount, type Conditions } from './conditions'
 import { serviceName } from './services'
 import { pick, theme, notify, copy, message } from './ui'
 import Modal from './Modal.vue'
@@ -80,6 +80,7 @@ const names = computed(() =>
 const query = ref('')
 const search = ref<HTMLInputElement>()
 const serviceNames = computed(() => [...new Set(items.value.map(serviceName).filter(Boolean))].sort())
+const platforms = computed(() => platformLinks(groups.value.platform))
 const criteria = ref(emptyConditions())
 const activeCount = computed(() => ruleCount(criteria.value))
 const sort = ref('updated')
@@ -100,7 +101,9 @@ const candidates = computed(() => {
   })
 })
 const results = computed(() => {
-  const records = candidates.value.filter((a) => matches(a, criteria.value, today.value))
+  const records = candidates.value.filter((a) =>
+    matches(a, criteria.value, today.value, platforms.value),
+  )
   return records.sort((a, b) =>
     sort.value === 'name'
       ? a.name.localeCompare(b.name, 'zh-CN')
@@ -497,7 +500,7 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', target: StatusTa
     :candidates="candidates"
     :today="today"
     :services="serviceNames"
-    :emails="groups.email"
+    :platforms="platforms"
     :names="names"
     @close="close"
     @apply="apply"

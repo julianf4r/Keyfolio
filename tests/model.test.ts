@@ -3,6 +3,7 @@ import { blank, day, generate, overdue, type Summary } from '../src/model'
 import {
   complete,
   matches,
+  platformLinks,
   ruleCount,
   emptyConditions,
   named,
@@ -56,10 +57,33 @@ test('完整状态名和期限匹配同一条记录，排除条件对整组状�
     ),
   ).toBe(true)
 })
-test('关联、辅助信息和日期范围可以同时限制，边界包含当天', () => {
+test('关联平台按邮箱汇总服务类型，排除条件检查所有关联账号', () => {
+  const mail = { ...blank('email'), id: 'mail' }
+  const other = { ...mail, id: 'other' }
+  const empty = { ...mail, id: 'empty' }
+  const links = platformLinks([
+    { ...account, icon: 'Facebook' },
+    { ...account, service: 'facebook' },
+    { ...account, name: 'Instagram', service: 'Forum' },
+    { ...account, parent: 'other', service: '', icon: 'Facebook' },
+    { ...account, parent: '', service: 'X' },
+  ])
+  const has = rule('platform', named('Facebook'), 'has')
+  const lacks = { ...has, op: 'lacks' }
+  const filter = (...rules: Rule[]) =>
+    [mail, other, empty, account].filter((a) => matches(a, all(...rules), today, links)).map((a) => a.id)
+  expect(filter(has)).toEqual(['mail'])
+  expect(filter(lacks)).toEqual(['other', 'empty'])
+  expect(filter(has, rule('platform', named('forum'), 'has'))).toEqual(['mail'])
+  expect(filter(rule('platform', named('Instagram'), 'has'))).toEqual([])
+  expect(filter(rule('platform', named(''), 'has'))).toEqual(['other'])
+  expect(filter(rule('platform', '*', 'has'))).toEqual(['mail', 'other'])
+  expect(filter(rule('platform', '*', 'lacks'))).toEqual(['empty'])
+  expect(links.services).toContain('Forum')
+})
+test('辅助信息和日期范围可以同时限制，边界包含当天', () => {
   const range = { ...rule('created', today, 'range'), end: today }
   const set = [
-    rule('parent', 'mail'),
     rule('hasTotp', 'yes'),
     rule('hasCodes', 'no'),
     rule('hasRecovery', 'yes'),
@@ -68,7 +92,6 @@ test('关联、辅助信息和日期范围可以同时限制，边界包含当�
   ]
   expect(matches(account, all(...set), today)).toBe(true)
   for (const mismatch of [
-    rule('parent', '-'),
     rule('hasTotp', 'no'),
     rule('hasCodes', 'yes'),
     rule('hasPhone', 'yes'),
@@ -82,7 +105,6 @@ test('关联、辅助信息和日期范围可以同时限制，边界包含当�
   expect(complete({ ...range, end: '2024-02-29' })).toBe(false)
   expect(complete({ ...range, end: '2024-02-30' })).toBe(false)
   expect(complete({ ...range, end: '' })).toBe(false)
-  expect(matches(blank('email'), all(rule('parent', 'mail', 'not')), today)).toBe(false)
 })
 test('明确指定或清空服务类型后不再从图标和名称推断', () => {
   const old = { ...account, icon: 'Outlook', name: 'Gmail 备用' }

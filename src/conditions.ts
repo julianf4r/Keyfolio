@@ -10,7 +10,7 @@ export const fields = {
   kind: '账号类别',
   name: '名称',
   login: '账号名',
-  parent: '关联邮箱',
+  platform: '关联平台',
   reminder: '到期提醒',
   hasTotp: 'TOTP',
   hasCodes: '备用码',
@@ -40,6 +40,11 @@ const equality = [
   ['not', '不是'],
 ] as const
 
+const membership = [
+  ['has', '包含'],
+  ['lacks', '不包含'],
+] as const
+
 export function operators(field: Field) {
   if (isDate(field))
     return [
@@ -49,13 +54,9 @@ export function operators(field: Field) {
       ['from', '不早于'],
       ['until', '不晚于'],
     ] as const
+  if (field === 'platform') return membership
   if (field === 'status')
-    return [
-      ['has', '包含'],
-      ['lacks', '不包含'],
-      ['keyword', '含关键词'],
-      ['notKeyword', '不含关键词'],
-    ] as const
+    return [...membership, ['keyword', '含关键词'], ['notKeyword', '不含关键词']] as const
   if (field === 'name' || field === 'login')
     return [['keyword', '包含'], ['notKeyword', '不包含'], ...equality] as const
   return equality
@@ -75,7 +76,23 @@ export function complete(r: Rule) {
 
 // Select values for user-defined names are prefixed to keep them distinct from special options.
 export const named = (name: string) => '+' + name
-function matchesRule(a: Summary, r: Rule, today: string): boolean {
+
+export function platformLinks(platforms: Summary[]) {
+  const byEmail = new Map<string, Set<string>>()
+  const services = new Set<string>()
+  for (const account of platforms) {
+    const name = serviceName(account)
+    if (name) services.add(name)
+    if (!account.parent) continue
+    const linked = byEmail.get(account.parent) ?? new Set<string>()
+    linked.add(named(name).toLowerCase())
+    byEmail.set(account.parent, linked)
+  }
+  return { byEmail, services: [...services].sort() }
+}
+export type PlatformLinks = ReturnType<typeof platformLinks>
+
+function matchesRule(a: Summary, r: Rule, today: string, platforms?: PlatformLinks): boolean {
   const { field, op, value } = r
   const test = (equal: boolean) =>
     op === 'not' || op === 'lacks' || op === 'notKeyword' ? !equal : equal
@@ -93,8 +110,11 @@ function matchesRule(a: Summary, r: Rule, today: string): boolean {
       const target = value.trim().toLowerCase()
       return test(isTextKeyword(op) ? text.includes(target) : text === target)
     }
-    case 'parent':
-      return a.kind === 'platform' && test((a.parent || '-') === value)
+    case 'platform': {
+      if (a.kind !== 'email') return false
+      const linked = platforms?.byEmail.get(a.id)
+      return test(value === '*' ? !!linked?.size : !!linked?.has(value.toLowerCase()))
+    }
     case 'reminder':
       return test(overdue(a, today) === (value === 'due'))
     case 'status':
@@ -130,11 +150,11 @@ function isTextKeyword(op: string) {
 function combine<T>(mode: Mode, values: T[], predicate: (value: T) => boolean) {
   return mode === 'all' ? values.every(predicate) : values.some(predicate)
 }
-export function matches(a: Summary, f: Conditions, today: string) {
+export function matches(a: Summary, f: Conditions, today: string, platforms?: PlatformLinks) {
   return (
     !f.groups.length ||
     combine(f.mode, f.groups, (group) =>
-      combine(group.mode, group.rules, (rule) => matchesRule(a, rule, today)),
+      combine(group.mode, group.rules, (rule) => matchesRule(a, rule, today, platforms)),
     )
   )
 }

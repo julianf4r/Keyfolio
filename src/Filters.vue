@@ -5,7 +5,7 @@ import Modal from './Modal.vue'
 import Choice from './Choice.vue'
 import DatePicker from './DatePicker.vue'
 import { clone, statusOptions, type Summary } from './model'
-import { services as presets } from './services'
+import { platformServices, services as presets } from './services'
 import {
   complete,
   emptyConditions,
@@ -19,6 +19,7 @@ import {
   type Conditions,
   type Field,
   type Group,
+  type PlatformLinks,
   type Rule,
 } from './conditions'
 
@@ -28,7 +29,7 @@ const props = defineProps<{
   today: string
   names: string[]
   services: string[]
-  emails: Summary[]
+  platforms: PlatformLinks
 }>()
 const emit = defineEmits<{ close: []; apply: [value: Conditions] }>()
 const draft = ref(clone(props.model))
@@ -49,11 +50,13 @@ const presence = [
   ['no', '未设置'],
 ] as const
 type Options = readonly (readonly [string, string])[]
-const choices = computed<Partial<Record<Field, Options>>>(() => {
-  const names = [...props.services, ...presets]
+function serviceOptions(names: string[]): Options {
   const services = [...new Map(names.map((name) => [name.toLowerCase(), name])).values()]
+  return [[named(''), '未设置'], ...services.map((name) => [named(name), name] as const)]
+}
+const choices = computed<Partial<Record<Field, Options>>>(() => {
   return {
-    service: [[named(''), '未设置'], ...services.map((name) => [named(name), name] as const)],
+    service: serviceOptions([...props.services, ...presets]),
     kind: [
       ['email', '邮箱账号'],
       ['platform', '平台账号'],
@@ -61,7 +64,7 @@ const choices = computed<Partial<Record<Field, Options>>>(() => {
     loginStatus: [['-', '未设置'], ...statusOptions('loginStatus')],
     distributionStatus: [['-', '未设置'], ...statusOptions('distributionStatus')],
     status: [['*', '任意状态'], ...props.names.map((name) => [named(name), name] as const)],
-    parent: [['-', '未关联邮箱'], ...props.emails.map((a) => [a.id, a.name + ' · ' + a.login] as const)],
+    platform: [['*', '任意平台'], ...serviceOptions([...props.platforms.services, ...platformServices])],
     reminder: [
       ['due', '有到期提醒'],
       ['none', '无到期提醒'],
@@ -72,10 +75,12 @@ function values(r: Rule): Options {
   const options = choices.value[r.field] ?? presence
   if (!r.value || options.some(([v]) => v === r.value)) return options
   // Preserve an applied condition if an edit removed its last matching option.
-  return [...options, [r.value, r.field === 'parent' ? '已删除的邮箱' : r.value.slice(1)]]
+  return [...options, [r.value, r.value.slice(1)]]
 }
 const ready = computed(() => draft.value.groups.every((g) => g.rules.every(complete)))
-const count = computed(() => props.candidates.filter((a) => matches(a, draft.value, props.today)).length)
+const count = computed(
+  () => props.candidates.filter((a) => matches(a, draft.value, props.today, props.platforms)).length,
+)
 function group(): Group {
   return { mode: 'all', rules: [newRule()] }
 }
