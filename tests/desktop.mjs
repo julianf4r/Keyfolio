@@ -45,6 +45,7 @@ try {
             if (window.rejectPassword) throw '主密码不正确'
             return { items: summary(), damaged: window.damaged ?? 0 }
           case 'list':
+            if (window.failList) throw '列表读取失败'
             return { items: summary(), damaged: window.damaged ?? 0 }
           case 'pick_file':
             return '/test/recovered.sqlite3'
@@ -411,6 +412,37 @@ try {
     await page.getByPlaceholder('name@example.com').fill('mail' + i + '@example.com')
     await click('保存账号')
     await el('dialog').waitFor({ state: 'detached' })
+    if (i === 0) {
+      await click('添加状态')
+      await combo('状态名称').fill('待处理')
+      await click('保存状态')
+    }
+  }
+
+  // Rebuilding the list must preserve the viewport even if the edited row moves to the top.
+  const listTop = () => el('.directory .list').evaluate((list) => list.scrollTop)
+  for (const order of ['最近更新', '最近添加']) {
+    await combo('排序').click()
+    await option(order).click()
+    await el('.account').filter({ hasText: 'mail0@example.com' }).click()
+    const before = await listTop()
+    assert.ok(before > 0)
+    await el('.status summary').click()
+    await click('编辑状态')
+    await el('dialog textarea').fill(order)
+    const retry = order === '最近添加'
+    if (retry) await page.evaluate(() => (window.failList = true))
+    await click('保存状态')
+    if (retry) {
+      await page.getByText('已保存修改，列表刷新失败').waitFor()
+      await page.evaluate(() => (window.failList = false))
+      await click('重新加载')
+    }
+    await el('.status summary').waitFor()
+    assert.equal(await listTop(), before)
+    assert.equal(await el('.account.selected small').innerText(), 'mail0@example.com')
+    if (order === '最近更新')
+      assert.equal(await el('.account small').first().innerText(), 'mail0@example.com')
   }
   await page.getByTitle('筛选账号').click()
   await combo('平台账号的关联邮箱').click()
@@ -563,7 +595,6 @@ try {
             window.releaseList = resolve
           })
         }
-        if (window.failList) throw '列表读取失败'
       }
       return invoke(cmd, args)
     }

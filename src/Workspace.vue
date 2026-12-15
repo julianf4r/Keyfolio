@@ -94,6 +94,7 @@ const results = computed(() => {
         : b.updated.localeCompare(a.updated),
   )
 })
+const accountList = ref<HTMLDivElement>()
 const selected = ref('')
 const detail = ref<Account>()
 const linked = computed(() =>
@@ -110,7 +111,8 @@ const deleteLinkedCount = ref(0)
 const error = ref(''),
   loadError = ref('')
 const busy = ref(false)
-const pendingRefresh = ref<{ id: string; position?: number; error: string }>()
+type ListPosition = { index: number; scrollTop: number }
+const pendingRefresh = ref<{ id: string; position?: ListPosition; error: string }>()
 let request = 0
 function close() {
   modal.value = ''
@@ -163,7 +165,7 @@ function apply(f: ReturnType<typeof filters>) {
   criteria.value = f
   close()
 }
-async function reload(id: string, position?: number) {
+async function reload(id: string, position?: ListPosition) {
   if (busy.value) return
   busy.value = true
   pendingRefresh.value = { id, position, error: '' }
@@ -176,9 +178,12 @@ async function reload(id: string, position?: number) {
     } else {
       const rows = results.value
       const next =
-        rows.find((a) => a.id === (id || selected.value)) ?? rows[Math.min(position, rows.length - 1)]
-      if (next) go(next.id)
-      else selected.value = ''
+        rows.find((a) => a.id === (id || selected.value)) ??
+        rows[Math.min(position.index, rows.length - 1)]
+      // An edit can move the selected account to the top of the recently updated list.
+      selected.value = next?.id ?? ''
+      await nextTick()
+      if (accountList.value) accountList.value.scrollTop = position.scrollTop
     }
     notify(id ? '已保存' : '账号已删除')
   } catch (e) {
@@ -211,10 +216,13 @@ async function commit(account?: Account) {
   const position =
     account && !account.id
       ? undefined
-      : Math.max(
-          0,
-          results.value.findIndex((a) => a.id === selected.value),
-        )
+      : {
+          index: Math.max(
+            0,
+            results.value.findIndex((a) => a.id === selected.value),
+          ),
+          scrollTop: accountList.value?.scrollTop ?? 0,
+        }
   // The write is final. Invalidate even in-flight detail reads before refreshing the list.
   close()
   ++request
@@ -369,7 +377,7 @@ function openAccountModal(action: 'edit' | 'status' | 'delete', statusIndex = -1
           </Choice>
         </div>
       </div>
-      <div class="scroll list" v-if="results.length">
+      <div class="scroll list" v-if="results.length" ref="accountList">
         <button
           class="account"
           v-for="a in results"
